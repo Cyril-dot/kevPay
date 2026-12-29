@@ -60,9 +60,20 @@ const owKeys = await import(pathToFileURL(join(ROOT, 'packages/providers/onewall
 
 /* ---------- in-process Postgres + Neon-shaped sql adapter ---------- */
 const pg = new PGlite(pgcrypto ? { extensions: { pgcrypto } } : undefined);
+/* Simulate the live shared DB: FastPay's incompatible public tables
+ * exist first; kevPay migrates into its own kevpay schema and every
+ * app query goes through withKevpaySchema (2026-12-29 live failure). */
+await pg.exec(`
+  CREATE TABLE public.merchants (id TEXT PRIMARY KEY, name TEXT, balance NUMERIC);
+  INSERT INTO public.merchants VALUES ('fastpay-1', 'FastPay Merchant', 123.45);
+  CREATE TABLE public.charges (id TEXT PRIMARY KEY, amount NUMERIC);
+  CREATE SCHEMA kevpay;
+  SET search_path TO kevpay, public;
+`);
 const migDir = join(ROOT, 'packages/db/migrations');
 const migFiles = (await readdir(migDir)).filter((f) => f.endsWith('.sql')).sort();
 for (const f of migFiles) await pg.exec(await readFile(join(migDir, f), 'utf8'));
+await pg.exec('SET search_path TO public');
 check(`migrations applied (${migFiles.length} files)`, true, migFiles.at(-1));
 
 const normVal = (v) => (typeof v === 'bigint' ? v.toString() : v instanceof Date ? v.toISOString() : v);
@@ -115,14 +126,14 @@ function makeSql() {
   };
   return sql;
 }
-const sql = makeSql();
+const sql = db.withKevpaySchema(makeSql());
 
 /* ---------- wire the server exactly like main.ts (minus worker/queue) ---------- */
 process.env.KEVPAY_MODE = 'live'; // payment links are live-mode; prod boots live
 process.env.CREDENTIAL_VAULT_KEY = randomBytes(32).toString('base64');
 const vault = db.Vault.fromEnv();
 const documents = db.DocumentStore.fromEnv(process.env, sql);
-const built = apiPkg.buildProviders({}); // no gateway env → mock only, test mode
+const built = apiPkg.buildProviders('test'); // mock test double only; One Wallet section registers the real adapter
 const log = (l,m,f) => { if (l==='error') console.log('LOG',l,m,JSON.stringify(f).slice(0,300)); };
 let harnessActiveKey = 'mock'; // test double until One Wallet section flips it
 const resolveActiveGatewayKey = async () => harnessActiveKey;
@@ -362,7 +373,7 @@ if (intent2?.id && intent2?.client_secret) {
 }
 /* fake key: save + enable + test → provider error verbatim, never fake-ok */
 r = await admin('PUT', '/v1/admin/settings/onewallet', { body: { api_key: 'ok_test_wiringcheckfake000000', enabled: true } });
-check('PUT /v1/admin/settings/onewallet (fake key save)', r.status === 200 && r.json.configured, `${r.status} ${errMsg(r)} live=${r.json?.live}`);
+check('PUT /v1/admin/settings/onewallet (fake key save, hot-registers no restart)', r.status === 200 && r.json.configured && r.json.registration?.registered === true && r.json.registered === true, `${r.status} ${errMsg(r)} live=${r.json?.live} registration=${JSON.stringify(r.json?.registration)}`);
 r = await admin('POST', '/v1/admin/settings/onewallet/reload', { body: {} });
 check('POST /v1/admin/settings/onewallet/reload', r.status === 200, `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
 r = await admin('GET', '/v1/admin/balance');

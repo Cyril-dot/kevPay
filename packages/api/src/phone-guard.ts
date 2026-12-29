@@ -98,7 +98,7 @@ function tableReady(sql: any): Promise<boolean> {
       try {
         const rows = (await sql`
           SELECT 1 AS ok FROM information_schema.tables
-          WHERE table_name = 'phone_initiation_guards' LIMIT 1
+          WHERE table_schema = 'kevpay' AND table_name = 'phone_initiation_guards' LIMIT 1
         `) as Array<{ ok: number }>;
         return rows.length > 0;
       } catch {

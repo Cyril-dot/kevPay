@@ -396,7 +396,7 @@ export class AdminRepo {
     try {
       const probe = (await this.sql`
         SELECT 1 AS ok FROM information_schema.columns
-        WHERE table_name = 'merchant_applications' AND column_name = 'requested_commission_bps'
+        WHERE table_schema = 'kevpay' AND table_name = 'merchant_applications' AND column_name = 'requested_commission_bps'
         LIMIT 1
       `) as unknown as Array<{ ok: number }>;
       hasFeeCols = probe.length > 0;
@@ -529,7 +529,7 @@ export class AdminRepo {
     try {
       const probe = (await this.sql`
         SELECT 1 AS ok FROM information_schema.columns
-        WHERE table_name = 'merchant_applications' AND column_name = 'ghana_card_number'
+        WHERE table_schema = 'kevpay' AND table_name = 'merchant_applications' AND column_name = 'ghana_card_number'
         LIMIT 1
       `) as unknown as Array<{ ok: number }>;
       if (probe.length > 0) {

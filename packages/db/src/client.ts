@@ -69,18 +69,35 @@ function unwrap(q: AnyQuery): AnyQuery {
   return q?.[WRAPPED] ?? q;
 }
 
+const WRAPPED_CLIENT = Symbol.for('kevpay.wrappedClient');
+
 /** Wrap a raw neon() client so every statement hits the kevpay schema. */
 export function withKevpaySchema(raw: AnySql): AnySql {
+  // Idempotent: wrapping an already-wrapped client (a repo handed
+  // the app sql and re-wrapping defensively) must not stack
+  // transactions — one SET LOCAL per statement is the contract.
+  if ((raw as AnyQuery)?.[WRAPPED_CLIENT]) return raw;
   const setLocal = (): AnyQuery => raw`SET LOCAL search_path TO kevpay, public`;
 
   const wrapQuery = (q: AnyQuery): AnyQuery => {
-    const p = (raw.transaction([setLocal(), q]) as Promise<unknown[]>).then((r) => r[1]);
-    // Keep the original query reachable: statements built here are
-    // handed to sql.transaction([...]) by the repos (ledger,
-    // payments), which must run the bare statement inside ITS
-    // transaction — not nest ours. queryData is preserved for the
-    // driver's own composition paths.
-    return Object.assign(p, { queryData: q?.queryData, [WRAPPED]: q });
+    // Return the driver's OWN query object, with only its
+    // then/catch/finally patched to execute inside a
+    // SET LOCAL transaction. Returning a plain Promise instead
+    // breaks nested-fragment composition (`${sql`a.col,`}` in
+    // admin-repo listApplications): the driver inlines fragments
+    // by recognising its query type / queryData, and a native
+    // Promise was bound as a {} parameter — syntax error live.
+    // queryData/text stay intact for composition and for
+    // sql.transaction([...]), which unwraps to this same bare
+    // statement inside ITS transaction (no nesting).
+    let p: Promise<unknown> | null = null;
+    const execute = (): Promise<unknown> =>
+      (p ??= (raw.transaction([setLocal(), q]) as Promise<unknown[]>).then((r) => r[1]));
+    q.then = (res?: AnyQuery, rej?: AnyQuery) => execute().then(res, rej);
+    q.catch = (rej?: AnyQuery) => execute().catch(rej);
+    q.finally = (fn?: AnyQuery) => execute().finally(fn);
+    q[WRAPPED] = q;
+    return q;
   };
 
   const fn = ((strings: TemplateStringsArray, ...values: unknown[]) =>
@@ -102,6 +119,7 @@ export function withKevpaySchema(raw: AnySql): AnySql {
       .then((r: unknown[]) => r.slice(1));
   };
 
+  fn[WRAPPED_CLIENT] = true;
   return fn as AnySql;
 }
 

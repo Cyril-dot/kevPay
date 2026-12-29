@@ -146,6 +146,31 @@ check('admin seed insert via wrapped sql', admins[0].n === 1);
 const txn = await sql.transaction([sql`SELECT 1 AS a`, sql`SELECT count(*)::int AS n FROM merchants`]);
 check('transaction indices preserved (no SET LOCAL shift)', txn.length === 2 && txn[0][0].a === 1 && txn[1][0].n === 1);
 
+/* Every worker sweep + admin/me read path, via the REAL repos on
+ * wrapped sql (2026-12-29 live log: webhook sweep relation-missing
+ * during deploy overlap — prove the new instance's sweeps clean). */
+const webhooks = new db.WebhookRepo(sql);
+const payments = new db.PaymentsRepo(sql);
+const payouts = new db.PayoutRepo(sql);
+const sweep = async (name, fn) => {
+  try { const r = await fn(); check(name, Array.isArray(r) ? true : r !== undefined, Array.isArray(r) ? `${r.length} rows` : 'ok'); }
+  catch (e) { check(name, false, e.message); }
+};
+await sweep('webhook sweep findDue(live)', () => webhooks.findDue('live'));
+await sweep('webhook deadLetters(live)', () => webhooks.deadLetters('live'));
+await sweep('poll sweep findChargesToPoll(live)', () => payments.findChargesToPoll('live'));
+await sweep('reconcile findChargesForSweep', () => payments.findChargesForSweep('live', new Date(0), 'processing', null));
+await sweep('reconcile findManualReviewMismatchCharges', () => payments.findManualReviewMismatchCharges('live', new Date(0), null));
+await sweep('stuck countStuckCharges(live)', async () => [(await payments.countStuckCharges('live')).count]);
+await sweep('payout sweep findDueForDispatch(live)', () => payouts.findDueForDispatch('live'));
+await sweep('payout pollProcessing(live)', () => payouts.findProcessing('live'));
+await sweep('admin platformStats(live) incl webhook_deliveries count', async () => [await admin.platformStats('live')]);
+await sweep('admin listStuckCharges(live)', () => admin.listStuckCharges('live'));
+await sweep('document retention purgeExpiredDocuments', async () => [await db.purgeExpiredDocuments(sql, { remove: async () => {} })]);
+await sweep('onewallet settings masked read (admin card)', async () => [await db.getOneWalletSettingsMasked(sql)]);
+await sweep('me-webhooks deliveries count query', () => sql`
+  SELECT (SELECT count(*) FROM webhook_deliveries d WHERE d.merchant_id = ${merchantId}::uuid) AS n`);
+check('double-wrap is a no-op', db.withKevpaySchema(sql) === sql);
 const pub = await pg.query('SELECT id, name, balance::text AS b FROM public.merchants');
 check('FastPay public.merchants untouched', pub.rows.length === 1 && pub.rows[0].id === 'fastpay-1' && pub.rows[0].b === '123.45');
 const pubMig = await pg.query('SELECT count(*)::int AS n FROM public.schema_migrations');

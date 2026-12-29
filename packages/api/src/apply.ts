@@ -204,7 +204,7 @@ export async function handleApplyRoutes(
     try {
       const rows = await deps.sql`
         SELECT 1 AS ok FROM information_schema.columns
-        WHERE table_name = 'merchant_applications' AND column_name = 'requested_commission_bps'
+        WHERE table_schema = 'kevpay' AND table_name = 'merchant_applications' AND column_name = 'requested_commission_bps'
         LIMIT 1
       ` as Array<{ ok: number }>;
       return rows.length > 0;
@@ -217,7 +217,7 @@ export async function handleApplyRoutes(
     try {
       const rows = await deps.sql`
         SELECT 1 AS ok FROM information_schema.columns
-        WHERE table_name = 'merchant_applications' AND column_name = 'ghana_card_number'
+        WHERE table_schema = 'kevpay' AND table_name = 'merchant_applications' AND column_name = 'ghana_card_number'
         LIMIT 1
       ` as Array<{ ok: number }>;
       return rows.length > 0;
@@ -795,7 +795,7 @@ export async function ghanaCardRequirements(
   try {
     const probe = (await deps.sql`
       SELECT 1 AS ok FROM information_schema.columns
-      WHERE table_name = 'merchant_applications' AND column_name = 'ghana_card_number'
+      WHERE table_schema = 'kevpay' AND table_name = 'merchant_applications' AND column_name = 'ghana_card_number'
       LIMIT 1
     `) as Array<{ ok: number }>;
     if (probe.length > 0) {

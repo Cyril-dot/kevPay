@@ -55,7 +55,7 @@ export async function handlePaymentLinkMeRoutes(
     try {
       const rows = (await deps.sql`
         SELECT 1 AS ok FROM information_schema.tables
-        WHERE table_name = 'payment_links' LIMIT 1
+        WHERE table_schema = 'kevpay' AND table_name = 'payment_links' LIMIT 1
       `) as Array<{ ok: number }>;
       return rows.length > 0;
     } catch { return true; }

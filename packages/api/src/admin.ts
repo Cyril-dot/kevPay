@@ -1242,7 +1242,7 @@ export async function handleAuthRoutes(
       try {
         const rows = await deps.sql`
           SELECT 1 AS ok FROM information_schema.columns
-          WHERE table_name = 'platform_settings' AND column_name = ${column}
+          WHERE table_schema = 'kevpay' AND table_name = 'platform_settings' AND column_name = ${column}
           LIMIT 1
         ` as Array<{ ok: number }>;
         return rows.length > 0;
