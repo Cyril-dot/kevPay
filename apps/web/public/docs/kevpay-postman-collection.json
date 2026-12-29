@@ -11,7 +11,7 @@
   },
   "info": {
     "_postman_id": "5b8f2c41-3a9d-4e77-b2c1-kevpay01",
-    "description": "kevPay API v1 — direct MoMo collections in Ghana (GHS) by direct prompt, checkout, webhooks, refunds and payouts. One gateway only; no hosted checkout, no card.\n\nSet the collection variables before you start: `secret_key` (your sk_live_... or sk_test_... from Dashboard → Developers), and after creating an intent, `intent_id` and `client_secret` from the 201 response.\n\nAmounts are integers in minor units: GH₵ 250.00 is 25000. Set `baseUrl` to your API host (Dashboard → Developers; default is local dev http://localhost:3000) — full reference: download kevpay-api-reference.md from Dashboard → Developers, or read /docs on your kevPay site.",
+    "description": "kevPay API v1 \u2014 direct MoMo collections in Ghana (GHS) by direct prompt, checkout, webhooks, refunds and payouts. One gateway only; no hosted checkout, no card.\n\nSet the collection variables before you start: `secret_key` (your sk_live_... or sk_test_... from Dashboard \u2192 Developers), and after creating an intent, `intent_id` and `client_secret` from the 201 response.\n\nAmounts are integers in minor units: GH\u20b5 250.00 is 25000. Set `baseUrl` to your API host (Dashboard \u2192 Developers; default is local dev http://localhost:3000) \u2014 full reference: download kevpay-api-reference.md from Dashboard \u2192 Developers, or read /docs on your kevPay site.",
     "name": "kevPay API",
     "schema": "https://schema.getpostman.com/json/collection/v2.1/collection.json"
   },
@@ -19,7 +19,7 @@
     {
       "item": [
         {
-          "name": "Create — Ghana mobile money",
+          "name": "Create \u2014 Ghana mobile money",
           "request": {
             "body": {
               "mode": "raw",
@@ -30,7 +30,7 @@
               },
               "raw": "{\n  \"amount\": 25000,\n  \"currency\": \"GHS\",\n  \"method\": \"mobile_money\",\n  \"network\": \"MTN\",\n  \"customer\": { \"phone\": \"0244123456\", \"email\": \"ama@example.com\" },\n  \"reference\": \"order-4471\",\n  \"description\": \"Order #4471\",\n  \"metadata\": { \"cart_id\": \"c_9912\" }\n}"
             },
-            "description": "Creates a payment intent (201, no prompt sent yet — initiation is deferred). Copy `id` → {{intent_id}} and `client_secret` → {{client_secret}} from the 201 response, then use the Checkout requests: account check → MoMo prompt. Or open `checkout_url` — the ?cs= client secret in it is required.",
+            "description": "Creates a payment intent (201, no prompt sent yet \u2014 initiation is deferred). Copy `id` \u2192 {{intent_id}} and `client_secret` \u2192 {{client_secret}} from the 201 response, then use the Checkout requests: account check \u2192 MoMo prompt. Or open `checkout_url` \u2014 the ?cs= client secret in it is required.",
             "header": [
               {
                 "key": "Content-Type",
@@ -156,7 +156,7 @@
               },
               "raw": "{\n  \"phone\": \"0244123456\",\n  \"network\": \"MTN\"\n}"
             },
-            "description": "Step 1 of the direct MoMo flow: looks the number up and returns the registered account name (201), binding phone + network + name to the intent. The lookup never refuses: a lookup that finds no account, answers without a name, or cannot run returns 201 with account_name null — the prompt itself is the final check. The body may be empty — it then falls back to the phone and network the intent was created with. No prompt is sent here.",
+            "description": "Step 1 of the direct MoMo flow: looks the number up and returns the registered account name (201), binding phone + network + name to the intent. The lookup never refuses: a lookup that finds no account, answers without a name, or cannot run returns 201 with account_name null \u2014 the prompt itself is the final check. The body may be empty \u2014 it then falls back to the phone and network the intent was created with. No prompt is sent here.",
             "header": [
               {
                 "key": "Content-Type",
@@ -198,7 +198,7 @@
               },
               "raw": "{\n  \"phone\": \"0244123456\",\n  \"network\": \"MTN\"\n}"
             },
-            "description": "Step 2 of the direct MoMo flow: sends the prompt to the customer's phone. network must be MTN, TELECEL or AIRTELTIGO. Returns 201 { status, next_action }. The body may be empty — it then uses the number bound by the account check. 409 already_submitted when a prompt is already waiting: poll instead, never a second prompt.",
+            "description": "Step 2 of the direct MoMo flow: sends the prompt to the customer's phone. network must be MTN, TELECEL or AIRTELTIGO. Returns 201 { status, next_action }. The body may be empty \u2014 it then uses the number bound by the account check. 409 already_submitted when a prompt is already waiting: poll instead, never a second prompt.",
             "header": [
               {
                 "key": "Content-Type",
@@ -292,7 +292,7 @@
           }
         },
         {
-          "name": "List banks — Ghana",
+          "name": "List banks \u2014 Ghana",
           "request": {
             "auth": {
               "type": "noauth"
@@ -345,7 +345,7 @@
               },
               "raw": "{\n  \"phone\": \"0244123456\",\n  \"network\": \"MTN\",\n  \"amount_minor\": 5000,\n  \"currency\": \"GHS\"\n}"
             },
-            "description": "Secret-key only. Confirms the number holds a live MoMo account on the network and returns the registered account name plus the total the customer will pay (requested + 3% customer fee). Only verified: true approves sending the prompt. no_account means do not prompt; a 502 means the check could not run — retry later.",
+            "description": "Secret-key only. Confirms the number holds a live MoMo account on the network and returns the registered account name plus the total the customer will pay (requested + 3% customer fee). Only verified: true approves sending the prompt. no_account means do not prompt; a 502 means the check could not run \u2014 retry later.",
             "header": [
               {
                 "key": "Content-Type",
@@ -381,7 +381,7 @@
               },
               "raw": "{\n  \"url\": \"https://yourshop.com/hooks/kevpay\",\n  \"events\": [\"*\"]\n}"
             },
-            "description": "The 201 response contains the whsec_ signing secret — shown ONCE. Deliveries are signed in the X-KevPay-Signature header (t=<unix>,v1=HMAC-SHA256(secret, t + '.' + raw body)). Verify before trusting; see the reference for the code sample.",
+            "description": "The 201 response contains the whsec_ signing secret \u2014 shown ONCE. Deliveries are signed in the X-KevPay-Signature header (t=<unix>,v1=HMAC-SHA256(secret, t + '.' + raw body)). Verify before trusting; see the reference for the code sample.",
             "header": [
               {
                 "key": "Content-Type",
@@ -408,7 +408,7 @@
       "name": "Webhooks"
     },
     {
-      "description": "Session-authenticated (cookie), NOT API-key — the same endpoints the dashboard's Settlements page uses. Set {{session_cookie}} from a signed-in browser session. Withdrawals run through the payout account: move money there first (5% commission taken at the move), then send it. The send parks as pending for an admin to pay and confirm.",
+      "description": "Session-authenticated (cookie), NOT API-key \u2014 the same endpoints the dashboard's Settlements page uses. Set {{session_cookie}} from a signed-in browser session. Withdrawals run through the payout account: move money there first (5% commission taken at the move), then send it. The send parks as pending for an admin to pay and confirm.",
       "item": [
         {
           "name": "Move to payout account",
@@ -465,7 +465,7 @@
               },
               "raw": "{\n  \"amount_minor\": 100000,\n  \"currency\": \"GHS\",\n  \"account\": \"0244123456\",\n  \"account_name\": \"Ama Serwaa\",\n  \"network\": \"MTN\"\n}"
             },
-            "description": "Creates a disbursement from the payout account. The account name is looked up first — ADVISORY-ONLY: a lookup that finds no account, answers without a name, or cannot run never refuses the payout; the verified name replaces the typed one when it comes back, and the disbursement itself is the final check. account_name is optional (the lookup supplies the verified name when it can). It parks as pending with the amount reserved: an admin pays the merchant, then confirms paid; a rejection refunds the reserved amount. Omit network for a bank destination. The old POST /v1/me/payouts answers 410 withdrawals_replaced.",
+            "description": "Creates a disbursement from the payout account. The account name is looked up first \u2014 ADVISORY-ONLY: a lookup that finds no account, answers without a name, or cannot run never refuses the payout; the verified name replaces the typed one when it comes back, and the disbursement itself is the final check. account_name is optional (the lookup supplies the verified name when it can). It parks as pending with the amount reserved: an admin pays the merchant, then confirms paid; a rejection refunds the reserved amount. Omit network for a bank destination. The old POST /v1/me/payouts answers 410 withdrawals_replaced.",
             "header": [
               {
                 "key": "Content-Type",
@@ -563,7 +563,7 @@
               },
               "raw": "{\n  \"amount_minor\": 500000,\n  \"account\": \"0248774213\",\n  \"network\": \"MTN\",\n  \"account_name\": \"Danny\",\n  \"narration\": \"owner draw\"\n}"
             },
-            "description": "Admin-only — no API key. Withdraws straight from the gateway float to a MoMo number, on demand, with an admin session (kevpay_admin cookie). NO commission on this path (owner order, 2026-11-28): the 5% is the merchant withdrawal commission, and an admin taking their own money from the float pays none — commission is always 0, net == gross, whatever any per-merchant override says; no 2% platform fee rides here either. Any provider send fee is reported at settlement, never pre-deducted. The actual amount withdrawn is net = gross − commission − send fee, which here is just the gross: GH₵5,000 → GH₵0 commission → GH₵5,000.00 sent. The account name is looked up first — ADVISORY-ONLY: a lookup that finds no account, answers without a name, or cannot run never refuses the withdrawal; the verified name replaces the typed one when it comes back, and the disbursement itself is the final check. Goes through the same dispatcher as every merchant payout (atomic claim, re-query-before-resend, amount guard, two-strike rule). At most GH₵10,000 per withdrawal (400 amount_too_large); if the float cannot cover the full amount it answers 400 insufficient_float and nothing is sent. Send Idempotency-Key: a retry with the same key returns the original payout and never pays twice. Finance and owner roles only. Needs database migration 041 — before it runs, the endpoint answers 409 migration_required.",
+            "description": "Admin-only \u2014 no API key. Withdraws straight from the gateway float to a MoMo number, on demand, with an admin session (kevpay_admin cookie). NO commission on this path (owner order, 2026-11-28): the 5% is the merchant withdrawal commission, and an admin taking their own money from the float pays none \u2014 commission is always 0, net == gross, whatever any per-merchant override says; no 2% platform fee rides here either. Any provider send fee is reported at settlement, never pre-deducted. The actual amount withdrawn is net = gross \u2212 commission \u2212 send fee, which here is just the gross: GH\u20b55,000 \u2192 GH\u20b50 commission \u2192 GH\u20b55,000.00 sent. The account name is looked up first \u2014 ADVISORY-ONLY: a lookup that finds no account, answers without a name, or cannot run never refuses the withdrawal; the verified name replaces the typed one when it comes back, and the disbursement itself is the final check. Goes through the same dispatcher as every merchant payout (atomic claim, re-query-before-resend, amount guard, two-strike rule). At most GH\u20b510,000 per withdrawal (400 amount_too_large); if the float cannot cover the full amount it answers 400 insufficient_float and nothing is sent. Send Idempotency-Key: a retry with the same key returns the original payout and never pays twice. Finance and owner roles only. Needs database migration 041 \u2014 before it runs, the endpoint answers 409 migration_required.",
             "header": [
               {
                 "key": "Content-Type",
@@ -595,7 +595,7 @@
       "name": "Payouts (dashboard session)"
     },
     {
-      "description": "Public — no API key. A refund is matched to a succeeded charge by its provider reference and the number it was paid with, so only someone who knows both can ask for one. An admin approves it before any money moves.",
+      "description": "Public \u2014 no API key. A refund is matched to a succeeded charge by its provider reference and the number it was paid with, so only someone who knows both can ask for one. An admin approves it before any money moves.",
       "item": [
         {
           "name": "Request a refund",
@@ -612,7 +612,7 @@
               },
               "raw": "{\n  \"provider_ref\": \"MVN-261126-CF3D0D56\",\n  \"phone\": \"0244123456\",\n  \"reason\": \"Customer requested a refund\"\n}"
             },
-            "description": "201 returns { data: { id, status: \"pending\" } } — copy id → {{refund_id}}. A second request for the same payment returns 200 already_requested: true; no matching succeeded charge returns 404 refund_not_matched. The refund amount is the charge amount minus the PIN fee.",
+            "description": "201 returns { data: { id, status: \"pending\" } } \u2014 copy id \u2192 {{refund_id}}. A second request for the same payment returns 200 already_requested: true; no matching succeeded charge returns 404 refund_not_matched. The refund amount is the charge amount minus the PIN fee.",
             "header": [
               {
                 "key": "Content-Type",
@@ -656,6 +656,60 @@
         }
       ],
       "name": "Refunds"
+    },
+    {
+      "name": "Get pricing (admin-variable commission)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{secret_key}}"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/pricing"
+        }
+      }
+    },
+    {
+      "name": "Get payment link (public)",
+      "request": {
+        "method": "GET",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{secret_key}}"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/payment_links/{{slug}}"
+        }
+      }
+    },
+    {
+      "name": "Pay payment link (public)",
+      "request": {
+        "method": "POST",
+        "header": [
+          {
+            "key": "Authorization",
+            "value": "Bearer {{secret_key}}"
+          }
+        ],
+        "url": {
+          "raw": "{{base_url}}/payment_links/{{slug}}/pay"
+        },
+        "body": {
+          "mode": "raw",
+          "raw": "{\"phone\": \"0530000000\", \"network\": \"MTN\"}",
+          "options": {
+            "raw": {
+              "language": "json"
+            }
+          }
+        }
+      }
     }
   ],
   "variable": [

@@ -94,8 +94,8 @@ POST /v1/payment_intents
 ```
 
 The payment is only *created* — the gateway has not been called yet, so there is no
-`next_action`. `amount` is the total the customer will pay (your `5000` plus the 3%
-customer fee); `merchant_amount` is what settles to you. Send the customer to
+`next_action`. `amount` is the total the customer will pay (your `5000` plus the admin-set
+customer fee (see Fees / `GET /v1/pricing`)); `merchant_amount` is what settles to you. Send the customer to
 `checkout_url` — the `?cs=` client secret is part of the URL.
 
 ### 2. Get the customer to act
@@ -110,12 +110,12 @@ AirtelTigo all pay by direct prompt. An intent created without a customer phone 
 to the manual form on the checkout page instead. Do not create another payment while one
 is processing: if a prompt is already on the phone, a second submit answers `409` —
 poll instead, never a second charge. If the checkout has expired the answer is `410` and
-the customer needs a fresh payment link. Poll the intent no faster than every 5 seconds;
+the customer needs a fresh payment link. Poll the intent every 2 seconds in the first minute after the prompt, then every 5 seconds;
 only a verified `succeeded` status authorizes fulfilment. After a recorded failure the
 checkout returns the customer to `return_url` after 3 seconds and offers a Return now
 link; after a recorded success it stays on the receipt with a Start new payment button —
 pending or processing payments never redirect, and the return itself is not proof of
-payment. Refreshing after a success starts a fresh payment session.
+payment. Refreshing or remounting resumes the SAME payment: confirming keeps polling the same charge and a confirmed payment stays on its receipt — a new payment starts only from the explicit Start new payment button, and a retry only from the explicit Try again button after a recorded failure.
 
 If you drive your own UI instead of the checkout page, the three calls are
 `POST /v1/checkout/{id}/prepare` (account check), `POST /v1/checkout/{id}/momo`
@@ -127,7 +127,7 @@ created with.
 
 A payment approved on the handset credits the merchant in about 5–7 seconds with the
 checkout page open, and within 15–20 seconds with it closed. `GET /v1/checkout/{id}`
-re-queries the gateway itself when the charge is still open (throttled to once per 10
+re-queries the gateway itself when the charge is still open (throttled to once per 3
 seconds per charge), and the worker sweeps open charges every 15 seconds with a
 5-minute reconciliation backstop — so the status you poll is provider truth, not a
 stale read. A charge is never flipped to paid without the gateway confirming it, and
@@ -224,6 +224,33 @@ secret key.
 
 ---
 
+## Payment links
+
+Public, slug is the capability — no API key:
+
+```http
+GET  /v1/payment_links/{slug}        → merchant_name, title, amount_minor (null = open amount), currency
+POST /v1/payment_links/{slug}/pay    { phone, network, amount_minor? } + Idempotency-Key
+                                     → { id, client_secret } for the checkout calls above
+```
+
+The pay page is single-page: enter phone → prompt → confirming on the
+same page → success. Reloading resumes the same charge; it never
+auto-starts a new payment.
+
+## Account, verify-number, banks
+
+```http
+GET  /v1/account                     → { merchant_id, mode }            (API key)
+POST /v1/verify-number               { phone, network?, amount_minor? } (secret key)
+                                     → verified / no_account / unavailable; advisory, never sends a prompt
+GET  /v1/banks?country=GH            → { data: [...] }                  (API key)
+POST /v1/webhook_endpoints           { url } → { id, secret: "whsec_..." } shown once (secret key)
+```
+
+OTP is collected **only** when `next_action.type` is `submit_otp` —
+never assume a code step; `await_prompt` means approve on the handset.
+
 ## Version
 
 ```http
@@ -264,7 +291,7 @@ X-KevPay-Delivery-Id: dlv_01HXYZ
 ```
 
 `data.amount` is the amount you asked for — the figure to settle against. When the customer
-was charged more than that (the 3% customer fee), the event also carries `amount_charged` and
+was charged more than that (the admin-set customer fee), the event also carries `amount_charged` and
 `customer_fee` with the grossed total and the fee. Only two events are emitted:
 `payment_intent.succeeded` and `payment_intent.failed`.
 
@@ -349,27 +376,29 @@ page and the prompt show your business name, never the gateway's.
 
 ## Fees
 
-Three numbers, all settled and code-matched:
+Commission is **admin-variable**: the platform admin sets the paying
+(customer fee + settlement) and payout (withdrawal + platform fee)
+percentages, and every surface follows the admin value. Read the
+current rates any time — no auth, no cache:
 
-- **3% on top of each payment, paid by the customer.** You ask for GH₵100; the customer
-  is prompted GH₵103. The create response shows both: `amount` is the grossed total,
-  `merchant_amount` is what you asked for.
-- **1% deducted when a payment settles.** GH₵100 requested → GH₵99 credited to your balance.
-- **5% commission on withdrawals only**, taken when you move money into your payout account,
-  never at the send.
+```http
+GET /v1/pricing
+```
 
-The 3% is background: every total you see — dashboard, payments list, settlements, the
-admin "Made today" figure — is the amount you asked for, never the grossed total. The
-customer pays +3%; you are credited the requested amount, then the 1% comes off that.
+```json
+{ "customer_fee_percent": 3, "settlement_fee_percent": 1,
+  "withdrawal_commission_percent": 5, "payout_platform_fee_percent": 2,
+  "source": "admin" }
+```
 
-There is no reserve withholding.
-
-Worked example, GH₵1,000 requested: the customer pays GH₵1,030 → GH₵990 credited at
-settlement → GH₵49.50 commission on the payout move → GH₵940.50 reaches your account.
-
-That is the manual move. An automatic withdrawal takes 5% commission **plus** a 2%
-platform fee in one stored total (GH₵1,000 → GH₵50.00 + GH₵20.00 → GH₵930.00).
-The automatic figure does not appear in the dashboard's "5% commission earned" hero —
+(Percent fields shown; each also carries a `_bps` twin.) Defaults are
+3 / 1 / 5 / 2 until the admin changes them. A charge pins the paying
+rates at creation, so an admin change never reprices a payment already
+started; payout rates apply at the move. Worked example at defaults,
+GH₵1,000 requested: customer pays GH₵1,030 → GH₵990 credited at
+settlement → withdrawal commission on the payout move, plus the
+platform fee on automatic withdrawals. There is no reserve withholding.
+The dashboard "commission earned" hero is manual-move commission only —
 that figure is the sum of manual-move commission only, so the 2% platform fee is never
 mixed into a "5%" number.
 

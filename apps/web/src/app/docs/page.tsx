@@ -68,7 +68,7 @@ export default function DocsIntro() {
         returns the customer to your{" "}
         <Code>return_url</Code> after 3 seconds, with a Return now link. After a
         recorded success it stays on the receipt, with a Start new payment button —
-        the customer leaves by that button, or by refreshing, which starts a fresh
+        the customer leaves by that button, or by the explicit Start new payment button; refreshing resumes the same payment and a confirmed receipt stays
         payment. You find out through a webhook, not through the browser coming back.
       </P>
 
