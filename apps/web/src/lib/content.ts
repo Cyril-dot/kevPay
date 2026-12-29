@@ -5,18 +5,14 @@
  * measured live on a payments site is the kind of thing a
  * regulator reads back to you.
  *
- * 2026 NIGERIA EXPANSION: NETWORKS now covers both markets. Kept as one
- * list rather than splitting into NETWORKS_GH / NETWORKS_NG, because the
- * landing page's point is "one integration, multiple payment rails" —
- * fragmenting the list by country undercuts that message. The network
- * strip component groups them with a country tag instead.
+ * Ghana only: direct MoMo prompt on MTN, Telecel and AirtelTigo.
  */
 
 export const CAPABILITIES = [
   {
     n: "01",
     title: "A real double-entry ledger",
-    body: "Every naira and every cedi is two postings that must balance, enforced by the database rather than by hope. Append-only, so mistakes are corrected with reversing entries and never edits.",
+    body: "Every cedi is two postings that must balance, enforced by the database rather than by hope. Append-only, so mistakes are corrected with reversing entries and never edits.",
   },
   {
     n: "02",
@@ -35,19 +31,15 @@ export const CAPABILITIES = [
   },
   {
     n: "05",
-    title: "USSD and bank transfer, surfaced",
-    body: "Push prompts do not always arrive, and not every customer wants one. We hand you the USSD string or a virtual account number so the customer can finish paying however suits them.",
+    title: "Direct prompt, no redirect",
+    body: "The customer confirms on the checkout page and approves the MoMo prompt on their handset. No hosted page, no card form, nothing to get lost in.",
   },
 ];
 
 export const NETWORKS = [
-  { name: "MTN MoMo", detail: "Prompt, USSD fallback", country: "GH" },
-  { name: "Telecel Cash", detail: "Prompt, voucher", country: "GH" },
-  { name: "AirtelTigo Money", detail: "Prompt", country: "GH" },
-  { name: "Bank transfer", detail: "GhIPSS instant pay", country: "GH" },
-  { name: "Bank transfer", detail: "Virtual account, NIBSS instant pay", country: "NG" },
-  { name: "USSD", detail: "Any Nigerian bank", country: "NG" },
-  { name: "Visa, Mastercard", detail: "Hosted, 3-D Secure", country: "GH+NG" },
+  { name: "MTN MoMo", detail: "Direct prompt", country: "GH" },
+  { name: "Telecel Cash", detail: "Direct prompt", country: "GH" },
+  { name: "AirtelTigo Money", detail: "Direct prompt", country: "GH" },
 ];
 
 // Honest facts only — no invented metrics (the old "1.4s median
@@ -130,7 +122,7 @@ export const FAQ = [
   },
   {
     q: "When do I get my money?",
-    a: "Payments land in your kevPay balance the moment they succeed. From there, move money to your payout account and send it to mobile money instantly — whenever you like.",
+    a: "Payments land in your kevPay balance the moment they succeed. From there, move money to your payout account and request a send to mobile money whenever you like.",
   },
   {
     q: "Which payment methods can my customers use?",
@@ -145,5 +137,5 @@ export const FAQ = [
 export const JOURNAL = [
   { tag: "Engineering", title: "Why a timeout is not a failure", read: "8 min" },
   { tag: "Product", title: "A ledger you can defend", read: "5 min" },
-  { tag: "Expansion", title: "Bringing Nigeria online, one virtual account at a time", read: "6 min" },
+  { tag: "Product", title: "Direct prompt, no redirect", read: "4 min" },
 ];

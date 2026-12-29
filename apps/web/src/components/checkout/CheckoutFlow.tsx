@@ -29,7 +29,7 @@ import { GoldCoin } from "./GoldCoin";
  *
  * Flow, all in place — no hosted redirect anywhere:
  *   1. details: phone + network ->
- *      POST ${API_BASE}/v1/checkout/[id]/yebeck (201) looks the
+ *      POST ${API_BASE}/v1/checkout/[id]/prepare (201) looks the
  *      number up and returns the registered account name.
  *   2. consent: the payer checks the amount, the account name and
  *      the number, then confirms.
@@ -57,7 +57,7 @@ import { GoldCoin } from "./GoldCoin";
  * verify/submit is in flight): a poll landing mid-consent would
  * flip the intent to requires_action and unmount the consent
  * screen before the payer can confirm. A requires_action intent
- * carrying a stored yebeck_ready next_action (reloaded page, or
+ * carrying a stored onewallet_ready next_action (reloaded page, or
  * back from consent) reopens the consent screen from the stored
  * phone, network and account name — a payment that was never
  * submitted is never left stranded.
@@ -251,7 +251,7 @@ function shortTime(iso: string | null | undefined): string | null {
 }
 
 /** The live prompt's expiry from the intent's await_prompt
-    next_action. The Yebeck adapter stores it as `expiresAt`
+    next_action. The gateway adapter stores it as `expiresAt`
     (camelCase — the Checkout type used to declare only the
     snake_case `expires_at`, which is why the waiting card never
     showed it); `expires_at` is read as a fallback for older
@@ -671,12 +671,12 @@ function Body({ data, cs, onRefresh, isReturn, demo, direct, onDirectChange, onH
     case "requires_action":
       // Nothing submitted yet — the page was reloaded after the
       // verify step, or the payer went back from the consent
-      // screen. A stored yebeck_ready next_action reopens the
+      // screen. A stored onewallet_ready next_action reopens the
       // consent screen from the verified phone, network and
       // account name; never a waiting screen for a payment that
       // was never sent, and never a second payment created for
       // the same intent.
-      if (data.next_action?.type === "yebeck_ready" || data.next_action?.type === "onewallet_ready") {
+      if (data.next_action?.type === "onewallet_ready") {
         return (
           <PaymentForm
             {...formProps}
@@ -999,7 +999,7 @@ function PaymentForm({ data, cs, demo, initialStep, initialVerified, autoVerifyP
   demo: boolean;
   /** The expired screen, when the intent itself already expired. */
   initialStep?: FormStep;
-  /** A verified number carried back from a stored yebeck_ready
+  /** A verified number carried back from a stored onewallet_ready
       next_action (page reloaded after verify) — reopen consent
       straight from it. */
   initialVerified?: VerifiedInfo | null;
@@ -1156,7 +1156,7 @@ function PaymentForm({ data, cs, demo, initialStep, initialVerified, autoVerifyP
 
   /** Verify the STORED contact (hosted checkout, direct by
       default): the intent was created with the payer's phone +
-      network, so POST /yebeck with an empty body and let the API
+      network, so POST /prepare with an empty body and let the API
       fall back to the stored contact. The response carries the
       verified phone + network + account name — the form fills from
       the RESPONSE, because the masked customer_hint can never be

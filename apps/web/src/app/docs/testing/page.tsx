@@ -155,7 +155,7 @@ WHERE status = 'unknown';`}</Pre>
           [<span key="a"><Code>unknown</Code> treated as pending, never as failed</span>, "Or you double-charge real people."],
           ["Fulfilment on the webhook, not the browser redirect", "The redirect is not proof of payment."],
           ["Secret key in a secrets manager", "Not in the repo."],
-          ["USSD fallback shown to the customer", "Where the rail provides one — prompts do not always arrive."],
+          ["Prompt never arrives", "The intent stays processing, then resolves by re-query — never re-charge on a timeout."],
           ["Checkout polls no faster than every 5 seconds", "The checkout re-query is throttled to once per 10 seconds per charge; there is no per-key rate limit."],
           ["Checkout returns after 3 seconds with a Return now link, only on a recorded failure; on success it stays on the receipt with a Start new payment button", "Pending or processing never redirects."],
           ["Tested a decline, a timeout and a duplicate", "All three will happen in your first week."],

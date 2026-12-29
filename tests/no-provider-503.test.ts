@@ -2,8 +2,7 @@
  * No provider configured — the payment-link 500 (2026-11-23).
  *
  * The live backend had NO gateway provider registered at all: the
- * active gateway is Payteller but its keys were never saved, and
- * BluPay/MojoPay have no credentials in the environment. A payment
+ * active gateway is One Wallet but its key was never saved. A payment
  * attempt then hit `throw new Error('No provider configured')` in
  * executeCreateIntent and came back as a bare 500 internal_error.
  * It must refuse cleanly as 503 gateway_unavailable (and release
@@ -25,11 +24,10 @@ test('executeCreateIntent with no provider registered returns 503 gateway_unavai
       },
       completeIdempotencyKey: async () => {},
     },
-    // Empty providers map: no BluPay seal, no MojoPay creds, no
-    // Yebeck registration — the live shape on 2026-11-27.
+    // Empty providers map: One Wallet selected but not registered.
     providers: new Map(),
-    defaultProviderKey: 'blupay',
-    resolveActiveGatewayKey: async () => 'yebeck',
+    defaultProviderKey: 'onewallet',
+    resolveActiveGatewayKey: async () => 'onewallet',
     sql: undefined,
     accountHolderCheckForGateway: undefined,
     accountHolderCheck: undefined,

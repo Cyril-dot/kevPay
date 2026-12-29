@@ -19,8 +19,8 @@
  *
  * NOTE (verified live, 2026-11-23): the next.config.mjs rewrite
  * `/api/v1/:path*` forwards these requests to the backend BEFORE
- * this handler runs — the same is true of the yebeck and
- * validate routes next to it. So live traffic reaches the backend
+ * this handler runs — the same is true of the validate
+ * route next to it. So live traffic reaches the backend
  * through the rewrite (which preserves the ?cs= query string), and
  * this handler is the documented proxy if that rewrite ever goes
  * away. Keep the two in agreement: same path, same body, cs in the

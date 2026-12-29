@@ -41,7 +41,7 @@ export default function LoginPage() {
       sub="Use the email you registered with."
       aside={{
         quote:
-          "Failover is invisible to our customers. One prompt, they approve, done. Neither they nor we know which gateway carried it.",
+          "One direct prompt to the phone. They approve, done — no redirect, no second page.",
         name: "Efua Asante",
         role: "CTO, Nkwa Health",
       }}

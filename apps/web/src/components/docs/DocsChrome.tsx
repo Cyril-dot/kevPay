@@ -211,11 +211,11 @@ export function Note({
 export function Table({ head, rows }: { head: string[]; rows: React.ReactNode[][] }) {
   return (
     <div className="my-5 border border-[#e5e7eb] rounded-2xl overflow-x-auto">
-      <table className="w-full text-left border-collapse min-w-[520px]">
+      <table className="w-full text-left border-collapse sm:min-w-[520px]">
         <thead>
           <tr className="border-b border-[#e5e7eb] bg-[#D92D20]/[0.05]">
             {head.map((h) => (
-              <th key={h} className="type-mono text-[0.66rem] tracking-[0.1em] uppercase text-[#B42318] font-normal px-4 py-2.5 whitespace-nowrap">
+              <th key={h} className="type-mono text-[0.66rem] tracking-[0.1em] uppercase text-[#B42318] font-normal px-2.5 sm:px-4 py-2.5">
                 {h}
               </th>
             ))}
@@ -225,7 +225,7 @@ export function Table({ head, rows }: { head: string[]; rows: React.ReactNode[][
           {rows.map((r, i) => (
             <tr key={i} className="border-b border-[#f3f4f6] last:border-b-0 align-top hover:bg-[#f9fafb]">
               {r.map((cell, j) => (
-                <td key={j} className="px-4 py-3 text-[0.88rem] text-[#374151] break-words">{cell}</td>
+                <td key={j} className="px-2.5 sm:px-4 py-3 text-[0.84rem] sm:text-[0.88rem] text-[#374151] break-words [overflow-wrap:anywhere]">{cell}</td>
               ))}
             </tr>
           ))}

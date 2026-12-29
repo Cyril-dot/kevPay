@@ -78,7 +78,7 @@ export function clientIp(req: IncomingMessage): string {
   return req.socket.remoteAddress ?? 'unknown';
 }
 
-/** /provider/paystack/callback/<token> → /provider/paystack/callback/*** */
+/** /provider/<name>/callback/<token> → /provider/<name>/callback/*** */
 export function maskPath(path: string): string {
   // Mask ANY callback-token-shaped segment, not just the exact mounted
   // shape: malformed variants (//provider/…, /PROVIDER/…, extra prefix)

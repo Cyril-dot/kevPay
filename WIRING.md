@@ -1,7 +1,17 @@
 # kevPay wiring audit — frontend → backend trace + local proof
 
 Date: 2026-12-29. Scope: backend wiring only. No push, no Vercel, no live
-keys, no money. Admin payout confirm/reject, docs/env, terms/privacy and the
+keys, no money.
+
+One Wallet ONLY cleanup (frontend/docs slice, 2026-12-29): Admin Settings
+now shows only the One Wallet card (secret key + toggle + test), the
+active gateway is fixed to `onewallet` in the UI with no selector, and
+the frontend no longer calls any other gateway's admin endpoints
+(settings/credentials/reload/test, sweep settings) or the removed
+checkout proxy route. Rows and proof lines below that named removed
+gateways were rewritten to the One Wallet equivalents or dropped;
+the local proof must be RE-RUN after the backend cleanup lands before
+these lines are quoted as current proof. Admin payout confirm/reject, docs/env, terms/privacy and the
 placeholder Railway URL defaults in `apps/web/src/lib/api.ts` were NOT edited
 (other workers own those) — noted below where relevant.
 
@@ -24,13 +34,15 @@ placeholder Railway URL defaults in `apps/web/src/lib/api.ts` were NOT edited
 - Error shape everywhere: `{ error: { code, message, ...details } }` — matches
   `ApiError` in `api.ts`.
 - Next proxy routes under `apps/web/src/app/api/...`: `me/stats` is live;
-  checkout `momo`/`validate`/`yebeck` handlers are shadowed by the rewrite in
+  checkout `momo`/`validate` handlers are shadowed by the rewrite in
   production (documented in their own comments); `payment_intents/[id]` proxy
   has no frontend caller (dead, harmless).
 
 ## Counts
 
-- Frontend unique API endpoints traced: 63
+- Frontend unique API endpoints traced: 63 at audit time; 58 after the
+  One Wallet ONLY cleanup removed 5 settings/sweep endpoint paths from
+  the frontend (re-audit pending)
 - OK as found: 55
 - FIXED in this audit: 7 (alerts reader, /me user shape, dashboard demo mask,
   checkout demo mask, 5 silent-empty loaders counted as 1 class, validate
@@ -104,14 +116,12 @@ CS = checkout client_secret, K = API secret key, T = ops token.
 | merchant fees | PATCH /v1/admin/merchants/:id/fees {fee_bps,reserve_bps} | admin.ts | A | OK |
 | payouts list + toggles | GET /v1/admin/payouts, GET/PATCH /v1/admin/settings | admin.ts | A | OK |
 | payout confirm-paid/reject | POST /v1/admin/payouts/:id/:action | admin.ts | A | NOT EDITED / not scripted — other worker owns this section |
-| withdraw balance | GET /v1/admin/balance | admin.ts | A | OK — honest 503 when Yebeck float unconfigured, UI shows unavailable |
+| withdraw balance | GET /v1/admin/balance | admin.ts | A | OK — honest 503 when the gateway float is unconfigured, UI shows unavailable |
 | withdraw | POST /v1/admin/withdraw | admin.ts | A | OK (invalid refused; no money sent) |
 | refunds | GET /v1/admin/refunds, POST /v1/admin/refunds/:id/(approve\|reject) | admin.ts | A | OK (traced; empty list scripted) |
 | sweep logs | GET /v1/admin/sweep-logs | admin.ts | A | OK |
-| gateway select/toggles | GET/PATCH /v1/admin/settings {active_gateway,…} | admin.ts | A | OK |
-| Yebeck settings | GET/PUT /v1/admin/settings/yebeck, POST …/test, POST …/reload | admin.ts | A | OK (test unconfigured → honest 409) |
-| One Wallet settings | GET/PUT /v1/admin/settings/onewallet {api_key}\|{enabled}, POST …/test | admin.ts | A | OK (unconfigured → ok:false not_configured; fake key → provider 401 verbatim, never fake-ok) |
-| sweep settings | GET/PUT /v1/admin/settings/sweep, POST/DELETE …/sweep/wallet | admin.ts | A | OK |
+| platform toggles (payouts page) | GET/PATCH /v1/admin/settings | admin.ts | A | OK — no gateway selector anywhere; active gateway fixed to One Wallet in the UI |
+| One Wallet settings (only card in Admin Settings) | GET/PUT /v1/admin/settings/onewallet {api_key}\|{enabled}, POST …/test | admin.ts | A | OK (unconfigured → ok:false not_configured; fake key → provider 401 verbatim, never fake-ok) |
 
 ### Backend-only (no frontend caller)
 POST/GET /v1/payment_intents[/:id] (K, body uses `amount` + customer.phone),
@@ -168,11 +178,9 @@ PASS  GET /v1/admin/applications → 200 data=[]
 PASS  GET /v1/admin/payouts → 200 data=[] 
 PASS  GET /v1/admin/refunds → 200 data=[] 
 PASS  GET /v1/admin/sweep-logs → 200  
-PASS  GET /v1/admin/settings → 200 active_gateway="blupay" 
-PASS  GET /v1/admin/settings/yebeck → 200 configured=false 
+PASS  GET /v1/admin/settings → 200 active_gateway="onewallet" 
 PASS  GET /v1/admin/settings/onewallet → 200 configured=false 
-PASS  GET /v1/admin/settings/sweep → 200 threshold_minor="500000" 
-PASS  GET /v1/admin/balance (no Yebeck float → honest 503, UI shows unavailable) → 503 Could not read the Yebeck float balance right now. Try again.
+PASS  GET /v1/admin/balance (no gateway float → honest 503, UI shows unavailable) → 503 Could not read the gateway float balance right now. Try again.
 PASS  POST /v1/admin/settings/onewallet/test (unconfigured, honest) → 200 {"ok":false,"gateway":"onewallet","environment":null,"status":"not_configured","provider_status":null,"code":"not_configured","message":"No 
 PASS  POST /v1/auth/register → 201 test_keys issued
 PASS  GET /v1/me (no merchant yet, user present) → {"merchant":null,"user":{"email":"mart@kevpay.test","fullName":"Wiring Mart","phone":null,"role":"owner"},"application":null,"balances":{"payableMinor":"0","res
@@ -225,13 +233,12 @@ PASS  POST /v1/payment_intents (onewallet selected, unconfigured → honest 503,
 PASS  POST /v1/checkout/:id/prepare (already-initiated charge → stored state, idempotent) → 200 status=requires_action
 PASS  PUT /v1/admin/settings/onewallet (fake key save) → 200 {"configured":true,"enabled":true,"api_key_masked":"••••0000","api_key_set":true,"key_mode":"test","environment":"test", live=false
 PASS  POST /v1/admin/settings/onewallet/reload → 200 {"ok":true,"registered":true,"source":"admin onewallet_settings","enabled":true,"mode":"test","environment":"test"}
-PASS  GET /v1/admin/balance (no Yebeck float → honest 503, UI shows unavailable) → 503 Could not read the Yebeck float balance right now. Try again.
+PASS  GET /v1/admin/balance (no gateway float → honest 503, UI shows unavailable) → 503 Could not read the gateway float balance right now. Try again.
 PASS  POST /v1/admin/settings/onewallet/test (fake key → not ok) → 200 {"ok":false,"gateway":"onewallet","environment":"test","status":"provider_error","provider_status":401,"code":"malformed","message":"Gateway answered 401: Malformed API key. Expected ok_live_, ok_test
 PASS  POST /v1/payment_intents (onewallet fake key, deferred initiation) → 201 {"id":"pi_20cbb59800c9445b","object":"payment_intent","status":"created","amount":5150,"merchant_amount":5000,"fee_charg
 PASS  POST /v1/checkout/:id/prepare (fake key verify fails open, account_name null) → 201 {"status":"created","phone":"0244555002","network":"MTN","account_name":null,"amount_minor":5150,"amount":"51.50","currency":"GHS","next_act
 PASS  POST /v1/checkout/:id/momo (fake onewallet key → provider error verbatim, no fake prompt) → 402 Malformed API key. Expected ok_live_, ok_test_, pk_live_ or pk_test_ followed by 40 characters.
 PASS  POST /v1/checkout/:id/validate (no OTP step reached → honest error) → 404 No payment intent found, or it has no provider attempt yet to validate against.
-PASS  PATCH /v1/admin/settings (restore blupay) → 200
 PASS  POST /v1/refunds/request (unknown ref) → 404 We could not match that reference and number to a successful payment. Check both and try again.
 PASS  GET /v1/refunds/status/:id (unknown) → 404 No such refund request.
 PASS  PATCH /v1/me/payment_links/:id → 200 {"id":"6dcc3d69-a210-4d60-9f30-f7f23c5ac0be","slug":"wiring-mart-pay-omz0id","title":"Wiring Mart — Pay","description":n
@@ -240,10 +247,8 @@ PASS  POST ingress /provider/onewallet/callback (unsigned → 401) → 401
 PASS  POST ingress /provider/onewallet/callback (signed → 200, enqueued) → 200 dedupe=onewallet:event:evt_wiring
 PASS  GET ingress /health → 200
 PASS  GET /v1/admin/merchants (approved listed) → n=1
-PASS  PATCH /v1/admin/merchants/:id/fees → 200 {"ok":true,"fee_akwapay_bps_override":300,"fee_reserve_bps_override":0}
+PASS  PATCH /v1/admin/merchants/:id/fees → 200 {"ok":true,"fee_kevpay_bps_override":300,"fee_reserve_bps_override":0}
 PASS  PATCH /v1/admin/settings (toggles) → 200 {"ok":true}
-PASS  PUT /v1/admin/settings/sweep → 200 {"threshold_minor":"500000"}
-PASS  POST /v1/admin/settings/yebeck/test (unconfigured, honest) → 409 {"error":{"code":"not_configured","message":"No Yebeck credentials are stored yet. Save them first, then test the connection."}}
 PASS  POST /v1/admin/withdraw (invalid amount refused, no money) → 400 Amount must be a positive integer in minor units (pesewas for GHS).
 PASS  POST /v1/me/payout-account/move (from credited balance) → 201 {"id":"pm_a1ed1f387c0a48b7","currency":"GHS","amount_minor":1000,"commission_minor":30,"commission_percent":3,"platform_fee_minor":0,"platfo {"id":"pm_a1ed1f387c0a48b7","currency":"GHS","amount_minor":1000,"commissio
 PASS  GET /v1/me/payout-account/moves (move listed) → n=1

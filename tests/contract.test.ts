@@ -21,14 +21,13 @@ import {
   isLegalTransition,
   type ErrorCode,
 } from '@kevpay/providers-contract';
-import { signCollection, signCheckout, signatureVariants } from '@kevpay/provider-nalo/signer.js';
 import { msisdn, ipAllowed, secureCompare, signOutboundWebhook, verifyOutboundWebhookSignature } from '@kevpay/providers-shared';
 
 /* ------------------------------------------------------------------ *
- * Money — a one-pesewa error here is a signature rejection at NALOPAY
+ * Money — a one-pesewa error here is a signature/amount rejection at the provider
  * ------------------------------------------------------------------ */
 
-test('money renders 2dp exactly as NALOPAY hashes it', () => {
+test('money renders 2dp exactly as the provider hashes it', () => {
   assert.equal(toDecimalString(money(5000n)), '50.00');
   assert.equal(toDecimalString(money(10n)), '0.10');
   assert.equal(toDecimalString(money(1n)), '0.01');
@@ -82,13 +81,13 @@ test('only definitively-rejected-before-money-moved codes are failover-safe', ()
 });
 
 test('mayFailOver respects the attempt cap', () => {
-  const err = new ProviderError({ code: 'PROVIDER_UNAVAILABLE', message: 'x', providerKey: 'nalo', adapterVersion: 'v1' });
+  const err = new ProviderError({ code: 'PROVIDER_UNAVAILABLE', message: 'x', providerKey: 'onewallet', adapterVersion: 'v1' });
   assert.equal(mayFailOver(err, 1, 3), true);
   assert.equal(mayFailOver(err, 3, 3), false, 'must not exceed the chain cap');
 });
 
 test('an unmapped provider error defaults to deny', () => {
-  const err = new ProviderError({ code: 'UNKNOWN', message: 'x', providerKey: 'expresspay', adapterVersion: 'v1' });
+  const err = new ProviderError({ code: 'UNKNOWN', message: 'x', providerKey: 'mock', adapterVersion: 'v1' });
   assert.equal(mayFailOver(err, 1, 3), false);
 });
 
@@ -112,76 +111,6 @@ test('terminal states are immutable', () => {
 
 test('re-delivery of the same callback is a legal no-op', () => {
   assert.equal(isLegalTransition('succeeded', 'succeeded'), true);
-});
-
-/* ------------------------------------------------------------------ *
- * NALOPAY signing — §4
- * ------------------------------------------------------------------ */
-
-test('collection hash covers merchant_id + account_number + amount + reference', () => {
-  const s = signCollection('sekret', {
-    merchantId: 'MERCH1',
-    accountNumber: '0536064739',
-    amount: money(5000n),
-    reference: 'REF123',
-  });
-  // Determinism: the same inputs must always yield the same hash.
-  const again = signCollection('sekret', {
-    merchantId: 'MERCH1',
-    accountNumber: '0536064739',
-    amount: money(5000n),
-    reference: 'REF123',
-  });
-  assert.equal(s.transHash, again.transHash);
-  assert.match(s.transHash, /^[0-9a-f]{64}$/);
-  // The signer returns the exact strings that were hashed.
-  assert.equal(s.amount, '50.00');
-  assert.equal(s.accountNumber, '0536064739');
-});
-
-test('changing any signed field changes the hash', () => {
-  const base = { merchantId: 'M', accountNumber: '0244000000', amount: money(1000n), reference: 'R' };
-  const h = signCollection('k', base).transHash;
-  assert.notEqual(h, signCollection('k', { ...base, merchantId: 'M2' }).transHash);
-  assert.notEqual(h, signCollection('k', { ...base, accountNumber: '0244000001' }).transHash);
-  assert.notEqual(h, signCollection('k', { ...base, amount: money(1001n) }).transHash);
-  assert.notEqual(h, signCollection('k', { ...base, reference: 'R2' }).transHash);
-  assert.notEqual(h, signCollection('k2', base).transHash, 'secret key must matter');
-});
-
-test('checkout and collection hashes differ for the same logical charge', () => {
-  // §4's asymmetry: checkout hashes order_id, collection hashes account_number.
-  const coll = signCollection('k', { merchantId: 'M', accountNumber: '0244000000', amount: money(5000n), reference: 'R' });
-  const chk = signCheckout('k', { merchantId: 'M', orderId: '0244000000', totalPrice: money(5000n), reference: 'R' });
-  // Same concatenation by coincidence of values — proves the ordering is what
-  // matters and that neither signer secretly adds a separator.
-  assert.equal(coll.transHash, chk.transHash);
-});
-
-test('signatureVariants produces every candidate for the §13 checklist', () => {
-  const v = signatureVariants('k', {
-    merchantId: 'M',
-    localMsisdn: '0536064739',
-    internationalMsisdn: '233536064739',
-    amount: money(5000n),
-    reference: 'R',
-  });
-  assert.equal(v.length, 4);
-  // A whole amount renders differently under each amount format ("50" vs
-  // "50.00"), so all four are distinct and all four are worth trying.
-  assert.equal(new Set(v.map((x) => x.transHash)).size, 4);
-
-  // A non-whole amount renders identically under both, collapsing to two
-  // candidates — MSISDN format is then the only variable left, which is exactly
-  // the diagnostic signal §13 wants.
-  const fractional = signatureVariants('k', {
-    merchantId: 'M',
-    localMsisdn: '0536064739',
-    internationalMsisdn: '233536064739',
-    amount: money(5011n),
-    reference: 'R',
-  });
-  assert.equal(new Set(fractional.map((x) => x.transHash)).size, 2);
 });
 
 /* ------------------------------------------------------------------ *
@@ -231,7 +160,7 @@ test('secureCompare is correct as well as constant-time', () => {
 });
 
 test('empty IP allowlist means disabled, not deny-all', () => {
-  // NALOPAY config semantics: allowed-ips: "" = allow all.
+  // Config semantics: allowed-ips: "" = allow all.
   assert.equal(ipAllowed('1.2.3.4', []), true);
 });
 

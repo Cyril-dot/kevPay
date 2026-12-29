@@ -11,7 +11,7 @@
 -- (resolveWithdrawalCommissionBps in packages/db/src/payments-repo.ts):
 --
 --   1. the admin-set per-merchant override (migration 015,
---      merchants.fee_akwapay_bps_override) — FINAL, wins over everything;
+--      merchants.fee_kevpay_bps_override) — FINAL, wins over everything;
 --   2. this requested value;
 --   3. the platform default, 700 bps.
 --
@@ -24,7 +24,7 @@ ALTER TABLE merchant_applications
          OR (requested_commission_bps >= 0 AND requested_commission_bps <= 10000));
 
 COMMENT ON COLUMN merchant_applications.requested_commission_bps IS
-  'Withdrawal commission the applicant asked for, in basis points. Advisory only: the admin-set override (merchants.fee_akwapay_bps_override) is final. NULL = no request, platform default applies.';
+  'Withdrawal commission the applicant asked for, in basis points. Advisory only: the admin-set override (merchants.fee_kevpay_bps_override) is final. NULL = no request, platform default applies.';
 
 -- Application contact person (same decision, same day): the simplified
 -- application form collects who to talk to — the team contacts merchants

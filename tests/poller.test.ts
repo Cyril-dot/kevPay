@@ -134,7 +134,7 @@ function charge(over: Partial<PollableCharge> = {}): PollableCharge {
 test('backoff is front-loaded then stretches', () => {
   // Restored 2026-11-27 (instant credit): the fast early steps are
   // what catch an approval seconds after it happens — see
-  // status-poller.ts. The 2026-11-09 BluPay storm values (60/300/…)
+  // status-poller.ts. The 2026-11-09 provider storm values (60/300/…)
   // are gone with the storm.
   assert.equal(nextBackoffSeconds(0), 10);
   assert.equal(nextBackoffSeconds(1), 30);
@@ -289,7 +289,7 @@ test('a failed status query never expires a charge', async () => {
 
 test('a missing adapter escalates rather than polling forever', async () => {
   const { p, state } = poller();
-  const out = await p.pollOne(charge({ providerKey: 'paystack' }));
+  const out = await p.pollOne(charge({ providerKey: 'unknown-gateway' }));
 
   assert.equal(out.kind, 'error');
   assert.equal(state.reviews[0].reason, 'no_adapter');

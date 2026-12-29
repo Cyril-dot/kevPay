@@ -12,7 +12,6 @@
 
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { randomBytes } from 'node:crypto';
 import { RedisQueue } from '@kevpay/queue';
 import { createIngressServer, callbackTokensFromEnv } from './server.js';
 import { createOneWalletWebhookVerifier } from '@kevpay/provider-onewallet';
@@ -40,16 +39,12 @@ export async function main(): Promise<void> {
   if (Object.keys(tokens).length === 0 && process.env.ONEWALLET_WEBHOOK !== 'on') {
     console.error(
       [
-        'No callback tokens configured — ingress would accept nothing.',
+        'One Wallet webhook not enabled.',
         '',
-        'Add at least one to your .env. These are secrets YOU generate, not values',
-        'from the gateway; they go in the callback URL you send with each charge.',
+        'One Wallet webhook is tokenless (Ed25519). Enable it with:',
         '',
-        `  NALOPAY_CALLBACK_TOKEN=${randomBytes(32).toString('base64url')}`,
-        `  EXPRESSPAY_CALLBACK_TOKEN=${randomBytes(32).toString('base64url')}`,
-        `  FLUTTERWAVE_CALLBACK_TOKEN=${randomBytes(32).toString('base64url')}`,
+        '  ONEWALLET_WEBHOOK=on',
         '',
-        '(those are freshly generated — safe to copy)',
       ].join('\n'),
     );
     process.exit(1);

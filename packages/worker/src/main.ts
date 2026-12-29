@@ -40,12 +40,12 @@
  * ─────────────────────────────────────────────────────────────────────────────
  *
  * On 2026-08-11 this process was idled by the host and never came back. Four
- * real payments were collected by Flutterwave and never credited:
+ * real payments were collected by the gateway and never credited:
  *
  *   22:33  worker    SIGTERM — finishing current job, 0 processed
  *   22:33  worker    stopped — 0 job(s) processed
- *   22:45  ingress   callback accepted  providerKey=flutterwave
- *   23:16  ingress   callback accepted  providerKey=flutterwave
+ *   22:45  ingress   callback accepted  providerKey=onewallet
+ *   23:16  ingress   callback accepted  providerKey=onewallet
  *
  * Ingress kept accepting callbacks and queueing them. Nothing consumed them.
  * The API and ingress both came back on their own, because inbound HTTP wakes
@@ -82,11 +82,10 @@ import { createServer } from 'node:http';
 import { neon } from '@neondatabase/serverless';
 import { RedisQueue } from '@kevpay/queue';
 import { createIngressServer, callbackTokensFromEnv } from '@kevpay/ingress';
-import { buildProviders, describeProviders, ensureYebeckProvider, ensureOneWalletProvider, makeChargeResolutionHandler } from '@kevpay/api';
+import { buildProviders, describeProviders, ensureOneWalletProvider, makeChargeResolutionHandler } from '@kevpay/api';
 import { createOneWalletWebhookVerifier } from '@kevpay/provider-onewallet';
 import { Vault } from '@kevpay/db';
 import { startEmbeddedWorker } from './embedded-worker.js';
-import { makeCollectionSettledHandler, type SweepAdapter } from './sweep.js';
 
 function loadEnv(): void {
   const path = resolve(process.cwd(), '.env');
@@ -171,30 +170,14 @@ export async function main(): Promise<void> {
   const built = buildProviders();
   for (const line of describeProviders(built)) console.log(line);
 
-  // Yebeck (migration 033): the standalone worker needs the adapter
-  // too — it settles Yebeck callbacks and polls Yebeck charges.
-  // Same fail-closed registration as the API boot path; admin-stored
-  // credentials decrypt with the Vault when CREDENTIAL_VAULT_KEY is
-  // set, env vars otherwise. The API process's embedded worker shares
-  // the API's map and does not need this.
-  let yebeckVault: Vault | null = null;
-  try {
-    yebeckVault = Vault.fromEnv();
-  } catch { /* env fallback only */ }
-  const yebeckRegistration = await ensureYebeckProvider(built, {
-    sql: sql as never,
-    vault: yebeckVault,
-  });
-  console.log(yebeckRegistration.registered
-    ? `yebeck: registered (${yebeckRegistration.source})`
-    : `yebeck: not registered — ${yebeckRegistration.error ?? 'not configured'}`);
-
-  // One Wallet (migration 043): same fail-closed registration —
+  // One Wallet: fail-closed registration —
   // the standalone worker settles its callbacks (Ed25519 verify +
   // status re-query) and polls its charges.
+  let vault: Vault | null = null;
+  try { vault = Vault.fromEnv(); } catch { /* env fallback only */ }
   const oneWalletRegistration = await ensureOneWalletProvider(built, {
     sql: sql as never,
-    vault: yebeckVault,
+    vault,
   });
   console.log(oneWalletRegistration.registered
     ? `onewallet: registered (${oneWalletRegistration.source}, ${oneWalletRegistration.mode})`
@@ -210,23 +193,6 @@ export async function main(): Promise<void> {
   const mode: 'test' | 'live' = process.env.KEVPAY_MODE === 'live' ? 'live' : 'test';
   console.log(`worker mode: ${mode}`);
 
-  // Auto-sweep (owner order, 2026-11-27): after a collection
-  // settles, the worker checks the Yebeck float and sweeps it to
-  // an admin wallet when it reaches the threshold. The adapter is
-  // resolved lazily — it may not be registered yet (no key saved)
-  // and a reload can swap it in later. The settled handler ignores
-  // its charge argument, so the same function serves both the
-  // settlement trigger and the 5-minute retry tick — a failed
-  // sweep must not wait for the next settlement to retry.
-  const getYebeckSweepAdapter = (): SweepAdapter | null => {
-    const provider = built.providers.get('yebeck') as unknown as SweepAdapter | undefined;
-    if (!provider || typeof provider.getAvailableBalance !== 'function' || typeof provider.initiatePayout !== 'function') return null;
-    return provider;
-  };
-  const onCollectionSettledHandler = makeCollectionSettledHandler(sql, getYebeckSweepAdapter, (level, msg, fields) =>
-    console.log(JSON.stringify({ level, msg, ...fields })),
-  );
-
   const stop = startEmbeddedWorker({
     sql: sql as never,
     providers: built.providers,
@@ -237,8 +203,6 @@ export async function main(): Promise<void> {
     onChargeResolved: makeChargeResolutionHandler(sql, (level, msg, fields) =>
       console.log(JSON.stringify({ level, msg, ...fields })),
     ),
-    onCollectionSettled: onCollectionSettledHandler,
-    onSweepTick: () => onCollectionSettledHandler({ id: 'periodic', merchantId: 'periodic' }),
   });
 
   // Finish the job in hand rather than dying mid-tick. Anything still claimed

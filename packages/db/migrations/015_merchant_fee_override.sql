@@ -1,7 +1,7 @@
 -- Per-merchant fee override.
 --
 -- Every existing merchant currently uses the single global fee config
--- (FEE_AKWAPAY_BPS / FEE_RESERVE_BPS env vars — see packages/db/src/
+-- (FEE_KEVPAY_BPS / FEE_RESERVE_BPS env vars — see packages/db/src/
 -- payments-repo.ts calculateFees()). That's a genuine gap: a merchant's
 -- risk-tier rolling_reserve_bps column was already sitting there unused by
 -- the actual fee calculation, since nothing ever read it. This migration
@@ -18,10 +18,10 @@
 -- through.
 
 ALTER TABLE merchants
-  ADD COLUMN fee_akwapay_bps_override INT,
+  ADD COLUMN fee_kevpay_bps_override INT,
   ADD COLUMN fee_reserve_bps_override INT;
 
-COMMENT ON COLUMN merchants.fee_akwapay_bps_override IS
-  'Per-merchant override of FEE_AKWAPAY_BPS. NULL = use the global env config. Set once at merchant approval, never retroactively changed by an env var edit.';
+COMMENT ON COLUMN merchants.fee_kevpay_bps_override IS
+  'Per-merchant override of FEE_KEVPAY_BPS. NULL = use the global env config. Set once at merchant approval, never retroactively changed by an env var edit.';
 COMMENT ON COLUMN merchants.fee_reserve_bps_override IS
   'Per-merchant override of FEE_RESERVE_BPS. NULL = use the global env config. Set once at merchant approval, never retroactively changed by an env var edit.';

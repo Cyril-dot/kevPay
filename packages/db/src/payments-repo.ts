@@ -172,7 +172,7 @@ export class PaymentsRepo {
     const rows = (await this.sql`
       SELECT c.id, c.public_id, c.intent_id, c.merchant_id, c.mode,
              c.amount_minor::text AS amount, c.currency, c.status, c.settled_provider_key,
-             c.akwapay_fee_minor::text AS kevpay_fee_minor_pinned,
+             c.kevpay_fee_minor::text AS kevpay_fee_minor_pinned,
              i.public_id AS intent_public_id, i.reference
       FROM provider_attempts pa
       JOIN charges c ON c.id = pa.charge_id
@@ -202,18 +202,18 @@ export class PaymentsRepo {
    */
   async getFeeOverride(merchantId: string): Promise<{ kevpayBps: number | null; reserveBps: number | null } | null> {
     const rows = (await this.sql`
-      SELECT fee_akwapay_bps_override, fee_reserve_bps_override
+      SELECT fee_kevpay_bps_override, fee_reserve_bps_override
       FROM merchants WHERE id = ${merchantId}::uuid
-    `) as unknown as Array<{ fee_akwapay_bps_override: number | null; fee_reserve_bps_override: number | null }>;
+    `) as unknown as Array<{ fee_kevpay_bps_override: number | null; fee_reserve_bps_override: number | null }>;
     if (rows.length === 0) return null;
-    return { kevpayBps: rows[0].fee_akwapay_bps_override, reserveBps: rows[0].fee_reserve_bps_override };
+    return { kevpayBps: rows[0].fee_kevpay_bps_override, reserveBps: rows[0].fee_reserve_bps_override };
   }
 
   async findChargeByPublicId(publicId: string): Promise<ChargeRow | null> {
     const rows = (await this.sql`
       SELECT c.id, c.public_id, c.intent_id, c.merchant_id, c.mode,
              c.amount_minor::text AS amount, c.currency, c.status, c.settled_provider_key,
-             c.akwapay_fee_minor::text AS kevpay_fee_minor_pinned,
+             c.kevpay_fee_minor::text AS kevpay_fee_minor_pinned,
              i.public_id AS intent_public_id, i.reference, i.next_action
       FROM charges c
       JOIN payment_intents i ON i.id = c.intent_id
@@ -368,7 +368,7 @@ export class PaymentsRepo {
       UPDATE charges
       SET status = ${status}::payment_status,
           settled_provider_key = COALESCE(${opts.settledProviderKey ?? null}, settled_provider_key),
-          akwapay_fee_minor = COALESCE(${opts.fees?.kevpayMinor.toString() ?? null}::bigint, akwapay_fee_minor),
+          kevpay_fee_minor = COALESCE(${opts.fees?.kevpayMinor.toString() ?? null}::bigint, kevpay_fee_minor),
           gateway_fee_minor = COALESCE(${opts.fees?.gatewayMinor.toString() ?? null}::bigint, gateway_fee_minor),
           reserve_minor = COALESCE(${opts.fees?.reserveMinor.toString() ?? null}::bigint, reserve_minor),
           unknown_since = CASE WHEN ${status} = 'unknown' THEN now() ELSE unknown_since END
@@ -404,11 +404,11 @@ export class PaymentsRepo {
    * Record what the provider will deduct from this charge before
    * settling to us (migration 027: charges.provider_fee_minor).
    *
-   * Written at initiation from the provider's own response — MojoPay
+   * Written at initiation from the provider's own response — the gateway
    * states merchant_settlement_amount on the collection, so the
-   * deduction is a fact, not a formula. BluPay states nothing at
+   * deduction is a fact, not a formula. the gateway states nothing at
    * initiation, so its charges never call this and keep provider_fee
-   * NULL; admin gross reporting falls back to BluPay's exact 2%
+   * NULL; admin gross reporting falls back to the gateway's exact 2%
    * per-charge formula for NULL rows.
    */
   async recordChargeProviderFee(chargeId: string, feeDeductionMinor: bigint): Promise<void> {
@@ -492,11 +492,11 @@ export class PaymentsRepo {
     metadata?: Record<string, unknown>;
     /**
      * Set ONLY when the caller defers provider initiation to a
-     * later step (Yebeck, 2026-11-27): the intent + charge are
+     * later step (One Wallet, 2026-11-27): the intent + charge are
      * born 'created' with no next_action and NO provider_attempts
      * row — there is no attempt yet to record, and a row claiming
      * outcome 'ok' before any provider call would be false
-     * evidence. The initiating steps (POST /yebeck, then POST /momo) write the
+     * evidence. The initiating steps (POST /onewallet, then POST /momo) write the
      * attempt row + next_action when it actually calls the
      * provider, and moves the charge to requires_action. Every
      * other provider omits this and keeps the old behaviour
@@ -540,7 +540,7 @@ export class PaymentsRepo {
     const clientSecret = `cs_${randomUUID().replace(/-/g, '')}${randomUUID().replace(/-/g, '')}`.slice(0, 35);
 
     const sql = this.sql;
-    // Deferred initiation (Yebeck): born 'created', no
+    // Deferred initiation (One Wallet): born 'created', no
     // next_action, no attempt row — see initialStatus above.
     const initialStatus = input.initialStatus ?? 'requires_action';
     const initialNextActionJson =
@@ -584,7 +584,7 @@ export class PaymentsRepo {
       `,
       sql`
         INSERT INTO charges
-          (id, public_id, intent_id, merchant_id, mode, amount_minor, currency, status, akwapay_fee_minor)
+          (id, public_id, intent_id, merchant_id, mode, amount_minor, currency, status, kevpay_fee_minor)
         VALUES
           (${chargeId}::uuid, ${chargePublicId}, ${intentId}::uuid, ${input.merchantId}::uuid,
            ${input.mode}::api_mode, ${input.amountMinor.toString()}::bigint, ${input.currency},
@@ -618,10 +618,10 @@ export class PaymentsRepo {
    * WHY THIS EXISTS
    *
    * We write provider_ref BEFORE calling the gateway, using our own reference.
-   * That is right for gateways that echo our reference back — Flutterwave takes
+   * That is right for gateways that echo our reference back — the gateway takes
    * our string as tx_ref and every later status query uses it.
    *
-   * It is wrong for gateways that mint their own. RushPay returns
+   * It is wrong for gateways that mint their own. the gateway returns
    * "API1786517209095509299508" and its /status endpoint accepts ONLY that. If
    * we leave our own reference in the row, findChargesToPoll hands the poller a
    * string the gateway has never seen, the gateway says not-found, and the
@@ -705,14 +705,14 @@ export class PaymentsRepo {
     const rows = (await this.sql`
       SELECT c.id, c.public_id, c.intent_id, c.merchant_id, c.mode,
              c.amount_minor::text AS amount, c.currency, c.status, c.settled_provider_key,
-             c.akwapay_fee_minor::text AS kevpay_fee_minor_pinned,
+             c.kevpay_fee_minor::text AS kevpay_fee_minor_pinned,
              c.poll_attempts, c.created_at,
              i.public_id AS intent_public_id, i.reference,
              pa.provider_key, pa.provider_ref
       FROM charges c
       JOIN payment_intents i ON i.id = c.intent_id
       -- LEFT JOIN (2026-11-27): the inner join dropped every charge
-      -- with no provider attempt row — a deferred Yebeck charge whose
+      -- with no provider attempt row — a deferred One Wallet charge whose
       -- /momo append was lost, or one whose prompt was never sent —
       -- from BOTH sweeps, so it sat unresolved forever with no log
       -- line, no review item and no count anywhere. The left join
@@ -789,7 +789,7 @@ export class PaymentsRepo {
    * requires_action). Used by the checkout status read (GET
    * /v1/checkout/:id, 2026-11-27 instant-credit work): the payer's
    * page polls that route every 5s while a prompt is in flight, and
-   * the route re-queries Yebeck through StatusPoller.pollOne instead
+   * the route re-queries One Wallet through StatusPoller.pollOne instead
    * of only re-reading the stored status — so a payment approved on
    * the handset credits the merchant on the next page poll instead
    * of waiting for the next poller sweep. Terminal charges return
@@ -804,7 +804,7 @@ export class PaymentsRepo {
     const rows = (await this.sql`
       SELECT c.id, c.public_id, c.intent_id, c.merchant_id, c.mode,
              c.amount_minor::text AS amount, c.currency, c.status, c.settled_provider_key,
-             c.akwapay_fee_minor::text AS kevpay_fee_minor_pinned,
+             c.kevpay_fee_minor::text AS kevpay_fee_minor_pinned,
              c.poll_attempts, c.created_at, c.last_polled_at,
              i.public_id AS intent_public_id, i.reference,
              pa.provider_key, pa.provider_ref
@@ -859,7 +859,7 @@ export class PaymentsRepo {
     const rows = (await this.sql`
       SELECT c.id, c.public_id, c.intent_id, c.merchant_id, c.mode,
              c.amount_minor::text AS amount, c.currency, c.status, c.settled_provider_key,
-             c.akwapay_fee_minor::text AS kevpay_fee_minor_pinned,
+             c.kevpay_fee_minor::text AS kevpay_fee_minor_pinned,
              c.poll_attempts, c.created_at,
              i.public_id AS intent_public_id, i.reference,
              pa.provider_key, pa.provider_ref
@@ -899,13 +899,13 @@ export class PaymentsRepo {
 
   /**
    * Charges parked in manual_review by an amount_mismatch escalation
-   * (2026-11-27): the poller compared Yebeck's reported amount
+   * (2026-11-27): the poller compared One Wallet's reported amount
    * against the gross and escalated every paid charge, and the sweep's
    * NON_TERMINAL set excludes manual_review — so a fixed comparison
    * would never re-check them and they would sit parked forever.
    * The reconciliation sweep re-drives these on every run: pollOne
    * can move manual_review → succeeded (legal), and the corrected
-   * comparison settles the ones Yebeck actually paid. Only charges
+   * comparison settles the ones One Wallet actually paid. Only charges
    * whose amount_mismatch item is still OPEN are returned — a
    * charge a human already resolved stays with the human.
    */
@@ -919,7 +919,7 @@ export class PaymentsRepo {
     const rows = (await this.sql`
       SELECT c.id, c.public_id, c.intent_id, c.merchant_id, c.mode,
              c.amount_minor::text AS amount, c.currency, c.status, c.settled_provider_key,
-             c.akwapay_fee_minor::text AS kevpay_fee_minor_pinned,
+             c.kevpay_fee_minor::text AS kevpay_fee_minor_pinned,
              c.poll_attempts, c.created_at,
              i.public_id AS intent_public_id, i.reference,
              pa.provider_key, pa.provider_ref
@@ -1151,36 +1151,36 @@ export function pinnedSettlementFees(
 
 /**
  * Owner's rule (2026-11-27, top priority): WHEN CONFIRMING, ADD THE
- * 3%. The charge stores the gross (requested + 3% pin), and Yebeck's
+ * 3%. The charge stores the gross (requested + 3% pin), and One Wallet's
  * figures must add up to that gross under one of the readings below.
  * Anything else is a genuine shortfall and must still escalate —
  * never credit a figure that does not reconcile to the gross.
  *
  * CORRECTION (2026-11-27, live log 15:10:35): ea85ca6's theory was
- * that Yebeck reports the requested amount (gross minus the pin).
- * The live log proves the opposite for the stuck charges — Yebeck's
+ * that One Wallet reports the requested amount (gross minus the pin).
+ * The live log proves the opposite for the stuck charges — One Wallet's
  * status read reports the gross PLUS its own 0.3% fee, with the fee
  * stated separately (9 charges, all exact: reported - fee == gross,
  * e.g. expected 51000, reported 51153, fee 153; expected 81600,
  * reported 81845, fee 245). The adapter passes both figures through
  * untouched (toStatusResult reads rec.amount / rec.fee directly), so
- * the fee rides in the reported figure because Yebeck puts it there,
+ * the fee rides in the reported figure because One Wallet puts it there,
  * not because our code adds it. The 'gross-plus-fee' reading is the
  * one the live charges actually need; the other readings stay as
- * accepted fallbacks for the shapes Yebeck has used before.
+ * accepted fallbacks for the shapes One Wallet has used before.
  *
  * Readings:
- *   - 'gross':         reported == gross (Yebeck reports the total).
- *   - 'requested':     reported == gross - pin (Yebeck reports the
+ *   - 'gross':         reported == gross (One Wallet reports the total).
+ *   - 'requested':     reported == gross - pin (One Wallet reports the
  *                      requested; adding the 3% pin back gives the
  *                      total the customer paid — the owner's rule).
- *   - 'net-plus-fee':  reported + reportedFee == gross (Yebeck
+ *   - 'net-plus-fee':  reported + reportedFee == gross (One Wallet
  *                      reports the amount net of its own fee, with
  *                      the fee stated separately).
- *   - 'gross-plus-fee': reported - reportedFee == gross (Yebeck
+ *   - 'gross-plus-fee': reported - reportedFee == gross (One Wallet
  *                      reports the gross plus its own fee — the
  *                      live 2026-11-27 shape: amount is the total
- *                      collected including Yebeck's 0.3% fee, fee
+ *                      collected including One Wallet's 0.3% fee, fee
  *                      stated separately).
  *
  * WHEN CREDITING, the 3% is DEDUCTED — the merchant is credited

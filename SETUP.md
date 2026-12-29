@@ -7,14 +7,15 @@ it end to end.
 
 ## 1. What this is
 
-A payment gateway aggregator for Ghana. Merchants integrate once; we run one active
-gateway at a time (Yebeck for Ghana, Flutterwave for Nigeria), keep a double-entry
-ledger, and send merchants signed webhooks.
+A payment gateway for Ghana. Merchants integrate once; collections run
+through One Wallet only — direct MoMo prompt, active gateway fixed, no
+selector and no failover — over a double-entry ledger, and merchants
+get signed webhooks.
 
 ```
 kevpay/
 ├── packages/          backend: ledger, payments, gateways, workers
-│   ├── providers/     one adapter per gateway, behind a common interface
+│   ├── providers/     the One Wallet adapter, behind a common interface
 │   ├── ledger/        double-entry rules, append-only
 │   ├── db/            Neon client, repositories, migrations
 │   ├── identity/      API keys, idempotency, merchant auth
@@ -105,11 +106,13 @@ different promise than the one they were shown.
 
 ### 4.1 The general shape
 
-Every gateway needs four things:
+One Wallet is the only gateway. Connecting it needs four things:
 
 1. **An account** — business registration, TIN, directors' IDs. Days to weeks.
-2. **Credentials** — in `.env`. Test credentials first, live after verification.
-3. **A callback URL** — registered with them, pointing at your ingress.
+2. **The secret key** — pasted in Admin → Settings → One Wallet (the only
+   gateway card), never in `.env` for normal use. Enable the toggle there.
+3. **A callback URL** — registered in the One Wallet dashboard, pointing at
+   your ingress.
 4. **A reachable host** — they cannot call `localhost`.
 
 For (4) locally:
@@ -124,281 +127,16 @@ then in `.env`:
 CALLBACK_BASE_URL=https://your-id.ngrok-free.app
 ```
 
-Restart the service. Callback paths are `/provider/{provider}/callback/{token}`
-(One Wallet: `/provider/onewallet/callback`, Ed25519-signed, no token) on the
-same host as the API — give the gateway the full URL shown in Admin Settings,
-not one you construct by hand.
+Restart the service. The callback path is `/provider/onewallet/callback`
+(Ed25519-signed, no token, no webhook secret) on the same host as the
+API — register the full URL shown in Admin Settings, not one you
+construct by hand.
 
-### 4.2 NALOPAY
+### 4.2 One Wallet (the only gateway)
 
-One of the dormant adapters — it only registers when the `NALO_*` variables below are
-set. Yebeck is the live Ghana rail; Nalo is not primary, and kevPay sends no SMS
-anymore.
-
-```
-NALO_BASE_URL=https://api.nalosolutions.com
-NALO_USERNAME=
-NALO_PASSWORD=
-NALO_MERCHANT_ID=
-NALO_KEY=
-```
-
-**Ask them this in your first email**, before writing any code:
-
-> Does `trans_hash` cover the MSISDN as `0244123456` or `233244123456`?
-
-Their documentation shows both. Getting it wrong means every request fails
-signature validation with an unhelpful error, and you will lose a day to it.
-There is a helper for exactly this — it generates all four candidate hashes so
-you can send them the list and ask which matches:
-
-```
-signatureVariants() in packages/providers/nalo
-```
-
-### 4.3 Flutterwave (Nigeria)
-
-v3 is the default — a secret key starting `FLWSECK-` — unless `FLUTTERWAVE_API_VERSION`
-is set to `v4`.
-
-```
-FLUTTERWAVE_SECRET_KEY=FLWSECK-...
-FLUTTERWAVE_SECRET_HASH=      # dashboard "secret hash", compared against the verif-hash header
-```
-
-**v4 is OAuth2 client credentials, not the v3 secret key.** Set
-`FLUTTERWAVE_API_VERSION=v4` and supply the client credentials instead:
-
-```
-FLUTTERWAVE_BASE_URL=https://api.flutterwave.cloud
-FLUTTERWAVE_CLIENT_ID=
-FLUTTERWAVE_CLIENT_SECRET=
-```
-
-If a tutorial tells you to send `FLWSECK-...` as a bearer token, it is describing v3 and
-will not work on v4.
-
-In their dashboard: Settings, then Webhooks, set the URL and secret hash, and
-**turn off customer emails**. Otherwise your customer receives your receipt and
-Flutterwave's for the same payment.
-
-### 4.4 expressPay
-
-```
-EXPRESSPAY_BASE_URL=https://expresspaygh.com/api
-EXPRESSPAY_MERCHANT_ID=
-EXPRESSPAY_API_KEY=
-```
-
-Ghanaian, and handles gh-link cards that Paystack and Flutterwave do not. Their
-callbacks are a doorbell only: the body carries almost nothing, so the worker
-always re-queries. The adapter already behaves that way.
-
-### 4.5 Moolre
-
-Ghanaian, bundles USSD and disbursements. The adapter supports payouts as well as
-collections.
-
-```
-MOOLRE_API_USER=
-MOOLRE_API_PUBKEY=      # public key — collections only
-MOOLRE_API_KEY=         # private key — payouts, and status/validate
-MOOLRE_ACCOUNT_NUMBER=
-MOOLRE_CALLBACK_TOKEN=
-```
-
-**Two different keys, not interchangeable.** Collections authenticate with
-`X-API-PUBKEY`; payouts require `X-API-KEY` (the private key) instead — the
-public key will not work there. Fill in only the public key and you'll be
-able to take payments but automated withdrawal will never actually send
-anything, because it has no way to dispatch a payout.
-
-**The callback URL is registered on your Moolre ACCOUNT, not per
-transaction** — unlike every other gateway here. There's no `callback_url`
-field on their payment/transfer requests at all. Set it once, via Moolre's
-account-update API or dashboard:
-
-```
-{CALLBACK_BASE_URL}/provider/moolre/callback/{MOOLRE_CALLBACK_TOKEN}
-```
-
-The adapter (`packages/providers/moolre/v1/index.ts`) is built from Moolre's
-official API Postman collection — real endpoint paths and field names, not a
-guess — but hasn't yet exchanged a request with a live account. Its header
-comment lists the one or two specific things left to confirm with a real
-call before trusting it in live mode.
-
-### 4.6 Yebeck
-
-Direct MoMo collections for Ghana (MTN, Telecel Cash, AirtelTigo —
-all three by direct prompt, no hosted checkout, no card) **and
-automatic payouts** — the first Ghana rail with a payout endpoint.
-
-Base: `https://api.yebeck.com/api/v1`, auth Bearer API key on every
-call. No public docs site was found at integration time; the
-endpoints below were verified live 2026-11-26 (GH₵1 MTN collection
-successful, ref MVN-261126-CF3D0D56).
-
-Collections: `POST /collections` {amount (number, GHS), network
-(`mtn` | `telecel` | `at`), customer_msisdn (233-form),
-customer_name?, narration?} → 201 `pending` → `successful` /
-`failed`. Status: `GET /collections/{reference}` and the unified
-`GET /status/{reference}`. Disbursements: `POST /disbursements`
-{amount (max 10,000), channel (`mobile_money` | `bank_transfer`),
-recipient_name, recipient_msisdn + network, OR recipient_bank_code +
-recipient_account_number, narration?} → `MVN-…` reference + fee.
-`GET /disbursements/{reference}`. `GET /banks` is public (Ghana
-banks). `POST /account-name` returns the registered name for a
-number + network (422 when there is no account). `GET
-/account-balance` {available, pending, ledger, GHS}. Yebeck returns
-customer_name `"Customer"` and narration `null` even when both are
-sent — never rely on the echo.
-
-**Credentials are set by an admin in the admin console, not in `.env`:**
-GET/PUT `/v1/admin/settings/yebeck` (masked on read — last four only).
-The API key is encrypted at rest with the Vault; an empty secret field
-on PUT keeps the stored one. Env vars (`YEBECK_API_KEY` /
-`YEBECK_CALLBACK_TOKEN`) still work as a fallback. Test the stored credentials from
-the console: POST `/v1/admin/settings/yebeck/test` runs GET
-`/account-balance` and returns plain pass/fail. After saving keys, POST
-`/v1/admin/settings/yebeck/reload` registers the adapter without a
-deploy or restart. Flip the rail live with PATCH `/v1/admin/settings`
-`{ "active_gateway": "yebeck" }` (migrations 033–034 widen the toggle
-and move the live gateway row to `yebeck`). The section also carries
-the payout limits (`max_disbursement_minor`, `max_withdrawal_minor`,
-default GH₵10,000 each).
-
-**Webhook URL** (register it in Yebeck Settings as the callback URL):
-
-```text
-{CALLBACK_BASE_URL}/provider/yebeck/callback/{YEBECK_CALLBACK_TOKEN}
-```
-
-The token is generated server-side on first save and shown in full on
-the settings GET. The combined service adopts the stored token into
-ingress automatically (refreshed every minute), so no env copy is
-needed; `YEBECK_CALLBACK_TOKEN` in env is only a fallback. The
-settings GET reports `ingress_token_matches_env` for the env value. Yebeck documents **no signature scheme**: the ingress
-verifies only a well-formed event (`{event, data}`), events
-`collection.successful` / `disbursement.successful`. Callbacks are
-doorbells: the worker re-queries (`GET /status/{reference}`) before
-settling, and never flips a terminal charge on a callback alone. Never
-trust return-URL params as proof of payment.
-
-**Live only.** Yebeck is live-only: no test mode, no test keys. The
-admin section reports environment `live` always.
-
-**Fee:** kevPay's model is unchanged (3% customer on top, 1%
-deducted at settlement, 5% commission on withdrawals only). Yebeck's
-own fee is whatever Yebeck reports in its API response at settlement
-— never hard-coded, never displayed as a percentage claim. The 3% is
-BACKGROUND (owner order, 2026-11-27): it is never added to any amount
-shown or credited on the admin/merchant side — dashboard totals, the
-payments list, the admin "Made today" hero and the credit itself all
-use the TOTAL AMOUNT MADE (the requested amount). GH₵100 requested →
-customer pays GH₵103 → merchant credited GH₵100 → GH₵99 lands after
-the 1%. The customer pays on kevPay's own checkout page: POST
-`/v1/checkout/:id/yebeck` verifies the number and returns the
-registered account name; POST `/v1/checkout/:id/momo` sends the
-prompt. There is no hosted checkout on this rail.
-
-**Deferred initiation:** when Yebeck is the active gateway, creating
-an intent does NOT call Yebeck — the intent + charge are born
-`created` with no `next_action` and no attempt row, and the checkout
-page drives creation via POST `/v1/checkout/:id/yebeck` (verify) then
-POST `/v1/checkout/:id/momo` (prompt), which writes the attempt +
-`next_action` and moves the charge to `requires_action`. A
-merchant-API 201 for a Yebeck-active merchant therefore carries
-`checkout_url` but no `next_action`. Every other gateway still
-initiates at creation, exactly as before.
-
-**Direct MoMo (in-page prompt, no redirect) — live, all three networks.**
-The live flow, from the checkout page. Direct MoMo push is the default (owner
-order, 2026-11-27): the intent already knows the payer's number, so the page
-auto-verifies it on load and lands straight on the consent screen.
-
-1. Create the payment as above. The 201 returns `created` with no `next_action` —
-   the gateway has not been called yet.
-2. The customer opens the checkout page; the page calls POST
-   `/v1/checkout/:id/yebeck` with an empty body, which verifies the number the
-   intent was created with and returns the registered account name (201), or
-   201 with `account_name: null` when the lookup finds no account, answers
-   without a name, or cannot run — the lookup never blocks a payment. An intent
-   created without a customer phone falls back to the manual form instead. The
-   call also accepts `{ phone, network }` in the body.
-3. The consent screen shows the account name, the amount and the total;
-   the customer agrees, then the page calls POST
-   `/v1/checkout/:id/momo` (empty body, or with the phone and network). The server sends
-   the prompt — the customer approves it with their MoMo PIN. 201
-   `{"status":"processing"}` means the prompt was sent.
-4. Confirm the outcome the same way as any other flow: webhook
-   doorbell, then re-query. Never create a replacement payment while
-   one is `processing`. A payment approved on the handset credits the merchant in
-   about 5–7 seconds with the page open, within 15–20 seconds with it closed:
-   `GET /v1/checkout/:id` re-queries the gateway itself while the charge is open
-   (throttled to once per 10 seconds per charge).
-
-**Consent, before you submit.** Show the customer the account name,
-the amount and the total, and get their agreement, **before** sending
-the prompt — never silently prompt on their behalf.
-
-**Direct-submit errors:**
-- `409` already submitted → **verify the payment instead, never
-  retry** — the prompt may already be on the customer's phone.
-- `410` expired → the customer needs a fresh payment link from the
-  merchant (the intent itself is expired; do not re-initiate it).
-- `400` → wrong phone format; try the `0...` form and confirm the network key.
-  There is no `422` on this step any more — a missing name returns 201 with
-  `account_name: null` and the flow continues.
-- `401`/`403` → missing session — load `checkout_url` first.
-- `503` → Yebeck is not configured, or is not the active gateway.
-- `500` → carries a `request_id` in the response; quote it to match
-  the same id on the api log line.
-
-**Automatic payouts.** Yebeck disburses, so withdrawals are automatic
-while it is the active gateway. No approval lock (owner order,
-2026-11-27 — the ≥ GH₵1,000 approval tier is REMOVED): a payout-account
-send is created `approved` and sent instantly at any amount, no admin
-involved. Payouts parked as `pending` by the old lock are re-driven by
-the worker sweep. The dispatcher sends via Yebeck: the
-account name is looked up first (ADVISORY-ONLY — a lookup that finds no
-account, answers without a name, or cannot run never refuses the payout;
-the verified name replaces the typed one when it comes back), then the disbursement is sent, and the status poll / webhook
-doorbell marks it paid on Yebeck success. The provider-reported fee is
-stamped on the payout row only once the payout is confirmed paid, for
-settlement reporting — never pre-deducted. The merchant sees "Pending",
-then "Sent". Withdrawal commission is **5% by default**
-(`DEFAULT_WITHDRAWAL_COMMISSION_BPS = 500`), taken at the MOVE into
-the payout account — a GH₵100 move lands GH₵95.00. When a
-payouts-capable gateway (BluPay/MojoPay) is active, sends stay
-automatic (`approved` + instant dispatch) exactly as before. The old
-manual path (admin pays outside kevPay, then marks paid) is removed.
-
-**Auto-sweep (migration 035, owner order, 2026-11-27).** The Yebeck
-float is platform money and the gateway is not trusted to hold it: on
-every successful collection settlement the worker checks `GET
-/account-balance`, and when the available balance reaches the threshold
-(default GH₵5,000, `platform_settings.sweep_threshold_minor`,
-changeable in Admin → Settings → Auto-sweep) it disburses the FULL
-available balance to an admin-set wallet — no commission, no customer
-fee. Each admin sets their own wallet (MoMo number + network, or bank
-account) in the panel; the sweep rotates across the configured wallets
-in the order they were set, first sweep to the first wallet, next to
-the next. Yebeck caps one disbursement at GH₵10,000, so a bigger
-balance sweeps in chunks, one `sweep_logs` row per chunk. A `sending`
-row younger than 10 minutes blocks a second settlement event from
-double-sweeping the same crossing; a failed disbursement is logged
-failed with Yebeck's reason and not retried — the next settlement
-re-evaluates. Endpoints: GET/PUT `/v1/admin/settings/sweep`, POST /
-DELETE `/v1/admin/settings/sweep/wallet`, GET `/v1/admin/sweep-logs`
-(per-day + grand totals). Admin console: **Sweep log** under Money in
-the admin nav.
-
-### 4.7 One Wallet (the kevPay gateway)
-
-Integrated exactly like FastPay/InstantPay. Admin → Settings → One Wallet:
-paste the secret key (`ok_live_…` / `ok_test_…`), enable — enabling selects
-it as the active gateway. Base URL is fixed read-only
+Admin → Settings shows one card only — One Wallet. Paste the secret
+key (`ok_live_…` / `ok_test_…`) and enable it; the active gateway is
+fixed to One Wallet, there is no selector. Base URL is fixed read-only
 (`https://www.onenwallet.com/v1`). There is **no webhook secret**: deliveries
 are Ed25519-signed and verified against One Wallet's published keys.
 Register the webhook URL shown in Admin Settings
@@ -410,18 +148,19 @@ reference + Idempotency-Key. OTP only when the provider returns
 `next_action: submit_otp` — the checkout page then asks for the code and
 authorizes; never assumed. Confirmation re-queries the intent and credits
 once. No key / disabled = honest 503, never a fake prompt, never substituted
-with another gateway. Payouts go to the payout account configured on the
-One Wallet account. Env fallback only: `ONEWALLET_API_KEY`.
+with another gateway. Merchant payouts park pending for manual admin
+payment + confirm (reject refunds the reserved amount). Env fallback
+only: `ONEWALLET_API_KEY`.
 Go-live: real GH₵5 payment-link test → prompt → approve → credited once.
 
-### 4.8 A note on branding
+### 4.3 A note on branding
 
 SMS confirmations were removed entirely on 2026-11-23 (no SMS is sent
 by kevPay anymore). Confirmation now comes via webhook only.
 But three things can still leak the underlying provider, in increasing
 order of difficulty:
 
-- **Their emails.** Turn them off in each dashboard.
+- **Their emails.** Turn them off in the gateway dashboard.
 - **Their hosted checkout page.** Use inline or direct APIs and host your own.
 - **The name on the customer's MoMo statement.** That is whoever is registered
   as merchant of record with MTN. No amount of rebranding changes it, and changing it
@@ -556,7 +295,7 @@ letting a reviewer click through.
 |---|---|
 | Reconciliation | Daily three-way: ledger against gateway statement against float. |
 | Settlement engine | Money reaches `merchant_payable` and stays there. |
-| Name enquiry | MoMo numbers are verified by the Yebeck account-name lookup; bank settlement accounts are still stored unverified. |
+| Name enquiry | MoMo numbers are checked by account-name lookup before prompting; bank settlement accounts are still stored unverified. |
 
 And the one that is not engineering: **the custody decision.** `platform` mode
 means merchant balances sit with you until withdrawal, which is holding other

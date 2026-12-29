@@ -7,7 +7,7 @@
  *
  *   payer's page polls GET /v1/checkout/:id every 2s in the first
  *   minute after the prompt is sent (then 5s, then 15s)
- *     → the route re-queries Yebeck at once for an open charge
+ *     → the route re-queries One Wallet at once for an open charge
  *       (makeCheckoutRechecker, throttled to one query per 3s)
  *     → StatusPoller.pollOne settles it through the one pipeline
  *       (provider truth, guarded transition, idempotent ledger)
@@ -15,7 +15,7 @@
  *
  * With the page closed the worker's sweeps are the backstop: the
  * poll sweep runs every 15s and the reconciliation sweep every 5m
- * (both restored from their temporary BluPay-storm values alongside
+ * (both restored from their temporary provider-storm values alongside
  * this work — their defaults live in embedded-worker.ts, not here).
  *
  * These tests pin the trigger and the exactly-once settlement. They
@@ -60,7 +60,7 @@ function recheckable(over: Partial<RecheckableCharge> = {}): RecheckableCharge {
     status: 'processing',
     amountMinor: 10_300n,
     currency: 'GHS',
-    providerKey: 'yebeck',
+    providerKey: 'onewallet',
     providerRef: 'MVN-1',
     pollAttempts: 0,
     createdAt: new Date('2026-11-27T09:00:00.000Z'),
@@ -283,7 +283,7 @@ async function withCheckoutApi(
     identity: {} as never,
     payments,
     providers: new Map(),
-    defaultProviderKey: 'yebeck',
+    defaultProviderKey: 'onewallet',
     callbackBaseUrl: 'https://hooks.test',
     recheckCharge: recheck
       ? async (id: string) => {
@@ -379,7 +379,7 @@ const POLLABLE_ROW: Record<string, unknown> = {
   settled_provider_key: null,
   kevpay_fee_minor_pinned: '300',
   next_action: null,
-  provider_key: 'yebeck',
+  provider_key: 'onewallet',
   provider_ref: 'MVN-1',
   poll_attempts: 0,
   created_at: '2026-11-27T09:00:00.000Z',
@@ -392,7 +392,7 @@ test('findPollableChargeByPublicId returns the charge in pollable shape, with it
   const found = await repo.findPollableChargeByPublicId('chg_re1');
   assert.ok(found);
   assert.equal(found.publicId, 'chg_re1');
-  assert.equal(found.providerKey, 'yebeck');
+  assert.equal(found.providerKey, 'onewallet');
   assert.equal(found.providerRef, 'MVN-1');
   assert.equal(found.amountMinor, 10_300n);
   assert.equal(found.lastPolledAt?.toISOString(), '2026-11-27T09:00:03.000Z');

@@ -124,7 +124,8 @@ const vault = db.Vault.fromEnv();
 const documents = db.DocumentStore.fromEnv(process.env, sql);
 const built = apiPkg.buildProviders({}); // no gateway env → mock only, test mode
 const log = (l,m,f) => { if (l==='error') console.log('LOG',l,m,JSON.stringify(f).slice(0,300)); };
-const resolveActiveGatewayKey = async () => db.getActiveGateway(sql).catch(() => null);
+let harnessActiveKey = 'mock'; // test double until One Wallet section flips it
+const resolveActiveGatewayKey = async () => harnessActiveKey;
 const server = apiPkg.createApiServer({
   port: 0,
   mode: 'live',
@@ -139,7 +140,6 @@ const server = apiPkg.createApiServer({
     sql, secure: false, documents, ledger: new db.LedgerRepo(sql),
     providers: built.providers, defaultProviderKey: built.defaultProviderKey, vault,
     callbackBaseUrl: 'http://127.0.0.1:9',
-    reloadYebeckProvider: async () => apiPkg.ensureYebeckProvider(built, { sql, vault, force: true }),
     reloadOneWalletProvider: async () => {
       const r = await apiPkg.ensureOneWalletProvider(built, { sql, vault, force: true });
       apiPkg.applyOneWalletDefault(built, (await resolveActiveGatewayKey()) === 'onewallet');
@@ -209,16 +209,15 @@ r = await admin('POST', '/v1/admin/auth/login', { body: { email: 'owner@kevpay.t
 check('POST /v1/admin/auth/login', r.status === 200 && r.json.role === 'owner', JSON.stringify(r.json));
 for (const [path, key] of [
   ['/v1/admin/overview', 'stats'], ['/v1/admin/merchants', 'data'], ['/v1/admin/applications', 'data'],
-  ['/v1/admin/payouts', 'data'], ['/v1/admin/refunds', 'data'], ['/v1/admin/sweep-logs', null],
+  ['/v1/admin/payouts', 'data'], ['/v1/admin/refunds', 'data'],
   ['/v1/admin/settings', 'active_gateway'],
-  ['/v1/admin/settings/yebeck', 'configured'], ['/v1/admin/settings/onewallet', 'configured'],
-  ['/v1/admin/settings/sweep', 'threshold_minor'],
+  ['/v1/admin/settings/onewallet', 'configured'],
 ]) {
   r = await admin('GET', path);
   check(`GET ${path}`, r.status === 200 && (key === null || key in (r.json ?? {})), `${r.status} ${key ? `${key}=${JSON.stringify(r.json?.[key])?.slice(0, 60)}` : ''} ${r.status !== 200 ? errMsg(r) : ''}`);
 }
 r = await admin('GET', '/v1/admin/balance');
-check('GET /v1/admin/balance (no Yebeck float → honest 503, UI shows unavailable)', r.status === 200 ? 'available_minor' in r.json : r.status === 503, `${r.status} ${errMsg(r)}`);
+check('GET /v1/admin/balance (no One Wallet float → honest 503, UI shows unavailable)', r.status === 200 ? 'available_minor' in r.json : r.status === 503, `${r.status} ${errMsg(r)}`);
 r = await admin('POST', '/v1/admin/settings/onewallet/test', { body: {} });
 check('POST /v1/admin/settings/onewallet/test (unconfigured, honest)', r.status !== 200 || r.json.ok === false, `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
 
@@ -349,6 +348,7 @@ if (intent2?.id) {
 }
 
 /* ---------- One Wallet selected but unconfigured → honest 503 ---------- */
+harnessActiveKey = 'onewallet';
 r = await admin('PATCH', '/v1/admin/settings', { body: { active_gateway: 'onewallet' } });
 check('PATCH /v1/admin/settings active_gateway=onewallet', r.status === 200, `${r.status} ${errMsg(r)}`);
 r = await anon('POST', '/v1/payment_intents', {
@@ -366,7 +366,7 @@ check('PUT /v1/admin/settings/onewallet (fake key save)', r.status === 200 && r.
 r = await admin('POST', '/v1/admin/settings/onewallet/reload', { body: {} });
 check('POST /v1/admin/settings/onewallet/reload', r.status === 200, `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
 r = await admin('GET', '/v1/admin/balance');
-check('GET /v1/admin/balance (no Yebeck float → honest 503, UI shows unavailable)', r.status === 200 ? 'available_minor' in r.json : r.status === 503, `${r.status} ${errMsg(r)}`);
+check('GET /v1/admin/balance (no One Wallet float → honest 503, UI shows unavailable)', r.status === 200 ? 'available_minor' in r.json : r.status === 503, `${r.status} ${errMsg(r)}`);
 r = await admin('POST', '/v1/admin/settings/onewallet/test', { body: {} });
 check('POST /v1/admin/settings/onewallet/test (fake key → not ok)', r.status !== 200 || r.json.ok === false, `${r.status} ${JSON.stringify(r.json).slice(0, 200)}`);
 r = await anon('POST', '/v1/payment_intents', {
@@ -383,8 +383,8 @@ if (owIntent?.id && owIntent?.client_secret) {
   r = await anon('POST', `/v1/checkout/${owIntent.id}/validate?cs=${encodeURIComponent(owIntent.client_secret)}`, { body: { otp: '123456' } });
   check('POST /v1/checkout/:id/validate (no OTP step reached → honest error)', r.status >= 400, `${r.status} ${errMsg(r)}`);
 }
-r = await admin('PATCH', '/v1/admin/settings', { body: { active_gateway: 'blupay' } });
-check('PATCH /v1/admin/settings (restore blupay)', r.status === 200, r.status);
+r = await admin('PATCH', '/v1/admin/settings', { body: { active_gateway: 'onewallet' } });
+check('PATCH /v1/admin/settings (onewallet only)', r.status === 200, r.status);
 
 /* ---------- refunds public surface (invalid refs, honest errors) ---------- */
 r = await anon('POST', '/v1/refunds/request', { body: { provider_ref: 'nope', phone: '0244123456' } });
@@ -432,10 +432,6 @@ r = await admin('PATCH', `/v1/admin/merchants/${merchantPublicId}/fees`, { body:
 check('PATCH /v1/admin/merchants/:id/fees', r.status === 200, `${r.status} ${errMsg(r)}`);
 r = await admin('PATCH', '/v1/admin/settings', { body: { withdrawals_enabled: true, payouts_enabled: true } });
 check('PATCH /v1/admin/settings (toggles)', r.status === 200, `${r.status} ${errMsg(r)}`);
-r = await admin('PUT', '/v1/admin/settings/sweep', { body: { threshold_minor: 500000 } });
-check('PUT /v1/admin/settings/sweep', r.status === 200 && r.json.threshold_minor, `${r.status} ${errMsg(r)}`);
-r = await admin('POST', '/v1/admin/settings/yebeck/test', { body: {} });
-check('POST /v1/admin/settings/yebeck/test (unconfigured, honest)', r.status !== 200 || r.json.ok === false, `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
 r = await admin('POST', '/v1/admin/withdraw', { body: { amount_minor: 0, account: '0244123456', network: 'MTN' }, headers: { 'idempotency-key': randomBytes(8).toString('hex') } });
 check('POST /v1/admin/withdraw (invalid amount refused, no money)', r.status >= 400, `${r.status} ${errMsg(r)}`);
 r = await merch2('POST', '/v1/me/payout-account/move', { body: { amount_minor: 1000, currency: 'GHS' } });

@@ -11,9 +11,9 @@
  *
  * This replays the EXACT request shape through the REAL api server
  * over HTTP against a REAL local Postgres (migrations 001–035), with
- * the Yebeck adapter stubbed at the provider boundary only — the same
- * harness as tests/yebeck-deferral-state-trace.test.ts. The
- * account-holder checker mirrors main.ts yebeckAccountCheck exactly:
+ * the One Wallet adapter stubbed at the provider boundary only — the same
+ * harness as the checkout direct-default harness. The
+ * account-holder checker mirrors main.ts accountHolderCheckForGateway exactly:
  * a lookup throw becomes 'unavailable' (fail open), a null lookup
  * becomes 'no_account'.
  *
@@ -26,28 +26,28 @@
  * constraint`. Payment links never hit it (they always stamp a
  * metadata object), and the 08:46 pay-link 402s never reached the
  * INSERT at all (account check refuses first). Fix: pass '{}' when
- * metadata is absent (packages/db/src/payments-repo.ts). The Yebeck
- * lookup throw was already fail-open (main.ts yebeckAccountCheck
+ * metadata is absent (packages/db/src/payments-repo.ts). The One Wallet
+ * lookup throw was already fail-open (main.ts accountHolderCheckForGateway
  * catches it) — case (b) pins that.
  *
  * Cases:
- *   (a) Yebeck lookup returns null (422) → ADVISORY-ONLY: the
+ *   (a) One Wallet lookup returns null (422) → ADVISORY-ONLY: the
  *       intent is created (201), no phone-guard strike. (Owner
  *       order 2026-11-27, PERMANENT: the lookup must never block a
  *       payment. Before this, case (a) 402d account_not_found —
  *       which is how the owner's own MTN number died on 7UP BET.)
- *   (a2) Yebeck lookup returns '' (2xx, no name) → 201, never 500.
- *   (b) Yebeck lookup THROWS (401/429/5xx — the 9094343 behaviour) →
+ *   (a2) One Wallet lookup returns '' (2xx, no name) → 201, never 500.
+ *   (b) One Wallet lookup THROWS (401/429/5xx — the 9094343 behaviour) →
  *       the create must NOT 500: the gate fails open and the intent
  *       is created (201).
- *   (c) Yebeck lookup returns a name → 201, Yebeck-deferred shape
+ *   (c) One Wallet lookup returns a name → 201, One Wallet-deferred shape
  *       (status 'created', amount 102 = 100 + 2% fee, no next_action).
  *   (d) A forced throw outside the create try block → 500 WITH a
  *       request_id that matches the 'unhandled api error' log line.
  *
  * Prerequisite (local only): Postgres 16 with a `kevpay_test`
  * database, migrations applied — see the header of
- * yebeck-deferral-state-trace.test.ts. Without the database the file
+ * checkout-direct-default.test.ts. Without the database the file
  * SKIPS instead of failing.
  */
 
@@ -203,8 +203,8 @@ async function newLiveMerchant() {
 type LookupBehaviour = 'null' | 'empty' | 'throws' | 'name';
 
 /**
- * The yebeck provider stub: lookupAccountName behaves per case.
- * The checker below is main.ts yebeckAccountCheck verbatim in
+ * The onewallet provider stub: lookupAccountName behaves per case.
+ * The checker below is main.ts accountHolderCheckForGateway verbatim in
  * behaviour — a throw becomes { ok: false, reason: 'unavailable' },
  * a null becomes 'no_account', an empty string becomes
  * 'unavailable' (answered, named nobody — never "no account").
@@ -213,20 +213,20 @@ function startServer(lookup: LookupBehaviour, opts?: {
   identityOverride?: unknown;
   log?: (level: string, msg: string, fields?: Record<string, unknown>) => void;
 }) {
-  const yebeck = {
-    key: 'yebeck',
+  const onewallet = {
+    key: 'onewallet',
     version: 'v1',
     lookupAccountName: async () => {
-      if (lookup === 'throws') throw new Error('Yebeck lookup failed: 401 Unauthorized');
+      if (lookup === 'throws') throw new Error('One Wallet lookup failed: 401 Unauthorized');
       if (lookup === 'null') return null;
       if (lookup === 'empty') return '';
       return 'Test Holder';
     },
   };
   const accountHolderCheckForGateway = (gatewayKey: string) => {
-    if (gatewayKey !== 'yebeck') return undefined;
+    if (gatewayKey !== 'onewallet') return undefined;
     return async (input: { network: string; phone: string }) => {
-      const fn = (yebeck as unknown as {
+      const fn = (onewallet as unknown as {
         lookupAccountName?: (i: { type: string; network?: string; accountNumber: string }) => Promise<string | null>;
       }).lookupAccountName;
       if (typeof fn !== 'function') return { ok: false, reason: 'unavailable' as const };
@@ -249,10 +249,10 @@ function startServer(lookup: LookupBehaviour, opts?: {
     port: 0,
     identity: (opts?.identityOverride ?? identity) as never,
     payments,
-    providers: new Map([['yebeck', yebeck as never]]),
-    defaultProviderKey: 'yebeck',
+    providers: new Map([['onewallet', onewallet as never]]),
+    defaultProviderKey: 'onewallet',
     callbackBaseUrl: 'https://hooks.test',
-    resolveActiveGatewayKey: async () => 'yebeck',
+    resolveActiveGatewayKey: async () => 'onewallet',
     accountHolderCheckForGateway: accountHolderCheckForGateway as never,
     sql,
     log: ((level: string, msg: string, fields?: Record<string, unknown>) =>

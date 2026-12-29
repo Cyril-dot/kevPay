@@ -7,7 +7,7 @@ import { LoadingState, Notice, PageHeader } from "@/components/admin/ui";
 /**
  * Admin direct withdrawal (owner order 2026-11-28).
  *
- * The admin pulls money straight from the Yebeck float to any
+ * The admin pulls money straight from the gateway float to any
  * MoMo number — the manual, on-demand twin of the auto-sweep.
  * No commission on this path (the 5% is the merchant rate; the
  * admin takes their own money in full), so the amount shown is
@@ -33,7 +33,7 @@ import { LoadingState, Notice, PageHeader } from "@/components/admin/ui";
  * no form, never a form that pretends it can.
  *
  * Live balance (owner order 2026-11-28): the card on the
- * RIGHT of the form shows the LIVE Yebeck available balance —
+ * RIGHT of the form shows the LIVE gateway available balance —
  * the same float, read the same way, as the withdrawal float
  * check (GET /v1/admin/balance, a live read on every call, no
  * caching). Two columns on desktop, stacked below the form on
@@ -93,7 +93,7 @@ export default function AdminWithdrawPage() {
   const [submitting, setSubmitting] = useState(false);
   const [note, setNote] = useState<{ tone: "ok" | "warn" | "error"; text: string } | null>(null);
   const [result, setResult] = useState<WithdrawResult | null>(null);
-  // Live Yebeck float: null = not loaded yet, "unavailable" = the
+  // Live gateway float: null = not loaded yet, "unavailable" = the
   // read failed — the card then says so instead of showing a
   // number that might be stale.
   const [balance, setBalance] = useState<{ minor: number } | "unavailable" | null>(null);
@@ -289,7 +289,7 @@ export default function AdminWithdrawPage() {
             )}
             {balance === "unavailable" && (
               <p className="text-[0.88rem] text-[#991b1b] mt-2">
-                Balance unavailable — could not reach Yebeck.
+                Balance unavailable — could not reach the gateway.
               </p>
             )}
             {balance !== null && balance !== "unavailable" && (

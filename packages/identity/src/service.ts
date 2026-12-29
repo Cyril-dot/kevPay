@@ -323,7 +323,7 @@ export async function listApiKeysForDisplay(repo: IdentityRepo, merchantId: stri
  * Screen 5 — gateway connections
  * ------------------------------------------------------------------ */
 
-const KNOWN_PROVIDERS = ['nalo', 'flutterwave', 'expresspay'] as const;
+const KNOWN_PROVIDERS = ['onewallet', 'onewallet', 'onewallet'] as const;
 
 /**
  * Connect a gateway, in one of two models.

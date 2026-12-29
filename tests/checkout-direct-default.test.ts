@@ -7,23 +7,23 @@
  * "Request body is not valid JSON." The test page sends a null body
  * (fetch with no `body`, no Content-Type); the API JSON.parsed the
  * empty string, which throws. The same null-body pattern existed at
- * Step 2 (/yebeck).
+ * Step 2 (/prepare).
  *
  * Cases (real server over HTTP against real local Postgres,
- * migrations 001–035; Yebeck stubbed at the provider boundary
+ * migrations 001–043; One Wallet stubbed at the provider boundary
  * only — same harness as tests/create-intent-500-repro.test.ts):
  *   (a) The owner's exact Step 3 shape — /momo, no body, no Step 2
  *       first — must reach validation (400 phone_required), never
  *       400 invalid_json.
  *   (b) The test page's Step 3 shape — /momo {phone, network} in
  *       233-form — sends exactly one prompt (201 processing).
- *   (c) /momo with no body but a stored yebeck_ready binding
+ *   (c) /momo with no body but a stored onewallet_ready binding
  *       (Step 2 ran) sends the prompt from the stored binding.
- *   (d) /yebeck with no body falls back to the intent's stored
+ *   (d) /prepare with no body falls back to the intent's stored
  *       customer_msisdn + network (the direct-by-default server
  *       path the hosted checkout page auto-verifies through).
- *   (e) /yebeck with a {} body falls back the same way.
- *   (f) /yebeck with no body and NO stored contact still refuses
+ *   (e) /prepare with a {} body falls back the same way.
+ *   (f) /prepare with no body and NO stored contact still refuses
  *       with 400 phone_required — the tolerance never invents a
  *       number to prompt.
  *   (g) GET /v1/checkout/:id returns the REAL merchant name for an
@@ -36,7 +36,7 @@
  *       so every approved merchant's checkout showed the legal name
  *       and the dashboard showed no trading name at all).
  *
- * No real payment or prompt is ever sent from here — the Yebeck
+ * No real payment or prompt is ever sent from here — the One Wallet
  * adapter is stubbed; the owner runs the live GH₵1 retest himself.
  *
  * Prerequisite (local only): Postgres 16 with a `kevpay_test`
@@ -192,16 +192,16 @@ async function newLiveMerchant(opts?: { tradingName?: string }) {
   return { merchantId, secret: key.plaintext };
 }
 
-interface YebeckCalls {
+interface OneWalletCalls {
   initiate: number;
   lookup: number;
   lookupInputs: Array<{ network?: string; accountNumber: string }>;
   initiatedMsisdn: string[];
 }
 
-function startServer(calls: YebeckCalls) {
-  const yebeck = {
-    key: 'yebeck',
+function startServer(calls: OneWalletCalls) {
+  const onewallet = {
+    key: 'onewallet',
     version: 'v1',
     lookupAccountName: async (input: { type: string; network?: string; accountNumber: string }) => {
       calls.lookup += 1;
@@ -214,7 +214,7 @@ function startServer(calls: YebeckCalls) {
       return {
         ok: true as const,
         value: {
-          providerRef: 'YEB-TEST-001',
+          providerRef: 'OW-TEST-001',
           status: 'processing' as const,
           nextAction: { type: 'await_prompt' as const },
         },
@@ -222,9 +222,9 @@ function startServer(calls: YebeckCalls) {
     },
   };
   const accountHolderCheckForGateway = (gatewayKey: string) => {
-    if (gatewayKey !== 'yebeck') return undefined;
+    if (gatewayKey !== 'onewallet') return undefined;
     return async (input: { network: string; phone: string }) => {
-      const name = await (yebeck as unknown as {
+      const name = await (onewallet as unknown as {
         lookupAccountName: (i: { type: string; network?: string; accountNumber: string }) => Promise<string | null>;
       }).lookupAccountName({
         type: 'momo',
@@ -240,10 +240,10 @@ function startServer(calls: YebeckCalls) {
     port: 0,
     identity: identity as never,
     payments,
-    providers: new Map([['yebeck', yebeck as never]]),
-    defaultProviderKey: 'yebeck',
+    providers: new Map([['onewallet', onewallet as never]]),
+    defaultProviderKey: 'onewallet',
     callbackBaseUrl: 'https://hooks.test',
-    resolveActiveGatewayKey: async () => 'yebeck',
+    resolveActiveGatewayKey: async () => 'onewallet',
     accountHolderCheckForGateway: accountHolderCheckForGateway as never,
     sql,
     log: (() => {}) as never,
@@ -288,11 +288,11 @@ async function createIntent(base: string, secret: string, phone: string) {
 }
 
 /** POST with NO body at all — fetch with no `body`, no Content-Type. */
-function postNoBody(base: string, id: string, cs: string, step: 'yebeck' | 'momo') {
+function postNoBody(base: string, id: string, cs: string, step: 'prepare' | 'momo') {
   return fetch(`${base}/v1/checkout/${id}/${step}?cs=${encodeURIComponent(cs)}`, { method: 'POST' });
 }
 
-function postJson(base: string, id: string, cs: string, step: 'yebeck' | 'momo', body: unknown) {
+function postJson(base: string, id: string, cs: string, step: 'prepare' | 'momo', body: unknown) {
   return fetch(`${base}/v1/checkout/${id}/${step}?cs=${encodeURIComponent(cs)}`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
@@ -309,7 +309,7 @@ async function getCheckout(base: string, id: string, cs: string) {
 
 if (DB_AVAILABLE) {
   test("(a) owner's exact Step 3 shape: /momo with NO body and no Step 2 first → 400 phone_required, never invalid_json", async () => {
-    const calls: YebeckCalls = { initiate: 0, lookup: 0, lookupInputs: [], initiatedMsisdn: [] };
+    const calls: OneWalletCalls = { initiate: 0, lookup: 0, lookupInputs: [], initiatedMsisdn: [] };
     const { secret } = await newLiveMerchant();
     const server = startServer(calls);
     await withServer(server, async (base) => {
@@ -323,7 +323,7 @@ if (DB_AVAILABLE) {
   });
 
   test('(b) test-page Step 3 shape: /momo {phone, network} in 233-form → 201, exactly one prompt', async () => {
-    const calls: YebeckCalls = { initiate: 0, lookup: 0, lookupInputs: [], initiatedMsisdn: [] };
+    const calls: OneWalletCalls = { initiate: 0, lookup: 0, lookupInputs: [], initiatedMsisdn: [] };
     const { secret } = await newLiveMerchant();
     const server = startServer(calls);
     await withServer(server, async (base) => {
@@ -339,14 +339,14 @@ if (DB_AVAILABLE) {
     });
   });
 
-  test('(c) /momo with NO body but a stored yebeck_ready binding → 201 from the stored binding', async () => {
-    const calls: YebeckCalls = { initiate: 0, lookup: 0, lookupInputs: [], initiatedMsisdn: [] };
+  test('(c) /momo with NO body but a stored onewallet_ready binding → 201 from the stored binding', async () => {
+    const calls: OneWalletCalls = { initiate: 0, lookup: 0, lookupInputs: [], initiatedMsisdn: [] };
     const { secret } = await newLiveMerchant();
     const server = startServer(calls);
     await withServer(server, async (base) => {
       const phone = nextPhone();
       const { id, cs } = await createIntent(base, secret, phone);
-      assert.equal((await postJson(base, id, cs, 'yebeck', { phone, network: 'MTN' })).status, 201);
+      assert.equal((await postJson(base, id, cs, 'prepare', { phone, network: 'MTN' })).status, 201);
       const res = await postNoBody(base, id, cs, 'momo');
       assert.equal(res.status, 201, JSON.stringify(await res.clone().json().catch(() => null)));
       const body = (await res.json()) as Record<string, unknown>;
@@ -356,21 +356,21 @@ if (DB_AVAILABLE) {
     });
   });
 
-  test("(d) /yebeck with NO body falls back to the intent's stored phone/network → 201, lookup ran on the stored number", async () => {
-    const calls: YebeckCalls = { initiate: 0, lookup: 0, lookupInputs: [], initiatedMsisdn: [] };
+  test("(d) /prepare with NO body falls back to the intent's stored phone/network → 201, lookup ran on the stored number", async () => {
+    const calls: OneWalletCalls = { initiate: 0, lookup: 0, lookupInputs: [], initiatedMsisdn: [] };
     const { secret } = await newLiveMerchant();
     const server = startServer(calls);
     await withServer(server, async (base) => {
       const phone = nextPhone();
       const { id, cs } = await createIntent(base, secret, phone);
       const lookupsBefore = calls.lookup;
-      const res = await postNoBody(base, id, cs, 'yebeck');
+      const res = await postNoBody(base, id, cs, 'prepare');
       assert.equal(res.status, 201, JSON.stringify(await res.clone().json().catch(() => null)));
       const body = (await res.json()) as Record<string, unknown>;
       assert.equal(body.phone, phone, 'verified the stored number');
       assert.equal(body.network, 'MTN');
       assert.equal(body.account_name, 'Direct Holder');
-      assert.equal((body.next_action as Record<string, unknown>).type, 'yebeck_ready');
+      assert.equal((body.next_action as Record<string, unknown>).type, 'onewallet_ready');
       assert.equal(calls.lookup, lookupsBefore + 1, 'exactly one lookup for the verify');
       assert.deepEqual(calls.lookupInputs.slice(-1), [{ network: 'mtn', accountNumber: phone }]);
       assert.equal(calls.initiate, 0, 'verify sends no prompt');
@@ -380,15 +380,15 @@ if (DB_AVAILABLE) {
     });
   });
 
-  test('(e) /yebeck with a {} body falls back the same way', async () => {
-    const calls: YebeckCalls = { initiate: 0, lookup: 0, lookupInputs: [], initiatedMsisdn: [] };
+  test('(e) /prepare with a {} body falls back the same way', async () => {
+    const calls: OneWalletCalls = { initiate: 0, lookup: 0, lookupInputs: [], initiatedMsisdn: [] };
     const { secret } = await newLiveMerchant();
     const server = startServer(calls);
     await withServer(server, async (base) => {
       const phone = nextPhone();
       const { id, cs } = await createIntent(base, secret, phone);
       const lookupsBefore = calls.lookup;
-      const res = await postJson(base, id, cs, 'yebeck', {});
+      const res = await postJson(base, id, cs, 'prepare', {});
       assert.equal(res.status, 201);
       const body = (await res.json()) as Record<string, unknown>;
       assert.equal(body.phone, phone);
@@ -397,8 +397,8 @@ if (DB_AVAILABLE) {
     });
   });
 
-  test('(f) /yebeck with NO body and NO stored contact → 400 phone_required, no lookup', async () => {
-    const calls: YebeckCalls = { initiate: 0, lookup: 0, lookupInputs: [], initiatedMsisdn: [] };
+  test('(f) /prepare with NO body and NO stored contact → 400 phone_required, no lookup', async () => {
+    const calls: OneWalletCalls = { initiate: 0, lookup: 0, lookupInputs: [], initiatedMsisdn: [] };
     const { secret } = await newLiveMerchant();
     const server = startServer(calls);
     await withServer(server, async (base) => {
@@ -410,7 +410,7 @@ if (DB_AVAILABLE) {
       // it on a mobile_money intent.)
       await sql`UPDATE payment_intents SET customer_msisdn = NULL WHERE public_id = ${id}`;
       const lookupsBefore = calls.lookup;
-      const res = await postNoBody(base, id, cs, 'yebeck');
+      const res = await postNoBody(base, id, cs, 'prepare');
       assert.equal(res.status, 400);
       const body = (await res.json()) as { error: { code: string } };
       assert.equal(body.error.code, 'phone_required');
@@ -419,7 +419,7 @@ if (DB_AVAILABLE) {
   });
 
   test('(g) GET /v1/checkout/:id returns the real merchant name: trading name when set, legal name otherwise', async () => {
-    const calls: YebeckCalls = { initiate: 0, lookup: 0, lookupInputs: [], initiatedMsisdn: [] };
+    const calls: OneWalletCalls = { initiate: 0, lookup: 0, lookupInputs: [], initiatedMsisdn: [] };
     const trading = await newLiveMerchant({ tradingName: 'Direct Trading Co' });
     const legalOnly = await newLiveMerchant();
     const server = startServer(calls);

@@ -34,8 +34,7 @@ function noteCls(tone: "ok" | "warn"): string {
 
 /**
  * Settlements — the payout-account flow (2026-10-14, fee model
- * updated 2026-10-15, Yebeck tiers 2026-11-27, approval lock
- * removed 2026-11-27).
+ * updated 2026-10-15, approval lock removed 2026-11-27).
  *
  * Two accounts, both read from the ledger via /v1/me:
  *   main    (merchant_payable) — collections land here, net of the
@@ -43,12 +42,12 @@ function noteCls(tone: "ok" | "warn"): string {
  *   payout  (merchant_payout)  — the merchant moves money here;
  *           the withdrawal commission comes off the MOVE, so
  *           everything in this account can be sent in full.
- *           A send goes INSTANTLY through Yebeck disbursement at
- *           ANY amount — the ≥ GH₵1,000 approval lock was removed,
- *           so no payout waits on an admin any more. The
- *           destination is verified against Yebeck before anything
- *           is created, and the verified name replaces whatever
- *           was typed.
+ *           A send reserves the amount and parks as a pending
+ *           manual payout: an admin pays the merchant, then
+ *           confirms paid (reject refunds the reserved amount).
+ *           The destination name is checked before anything is
+ *           created, and a verified name replaces whatever was
+ *           typed.
  *
  * Layout (2026-11-27): the money reads as a FLOW, not two account
  * cards — Main → Payout account → In flight, one strip with
@@ -71,7 +70,7 @@ export default function Settlements() {
   // The send fee on the gateway rail disbursements currently ride,
   // in basis points of the amount — quoted by /me/withdrawal-fee for
   // the same rail the API will resolve at send time. 0 on rails
-  // (e.g. BluPay) where no send fee is deducted.
+  // where no send fee is deducted.
   const [sendFeeBps, setSendFeeBps] = useState(0);
   const [paused, setPaused] = useState(false);
   const [historyError, setHistoryError] = useState<string | null>(null);
@@ -191,7 +190,7 @@ export default function Settlements() {
 
   const sendMinor = Math.round(Number(sendCedis || 0) * 100);
   // The withdrawal commission came off the move into this account.
-  // On rails with a send fee (MojoPay: 1% today), the fee is
+  // When a send fee applies, the fee is
   // DEDUCTED from the amount entered — the payout account is debited
   // exactly what is typed, and the recipient receives the rest. On
   // rails without one, the full amount lands.
@@ -209,10 +208,9 @@ export default function Settlements() {
       setSendNote({ tone: "warn", text: "Enter the MoMo number." });
       return;
     }
-    // No name check here: the account name is optional — Yebeck
-    // verifies the wallet and the verified name replaces whatever
-    // was typed (or a blank). The API still requires it on rails
-    // that do not verify.
+    // No name check here: the account name is optional — the
+    // wallet is checked server-side and a verified name replaces
+    // whatever was typed (or a blank).
     if (demo) {
       if (sendMinor > Number(payoutBal)) {
         setSendNote({ tone: "warn", text: "More than your payout balance." });
@@ -399,7 +397,7 @@ export default function Settlements() {
             <span className={labelCls}>Then · send</span>
             <h2 className="font-bold text-[1.05rem] mb-1">Send to MoMo</h2>
             <p className="text-[0.84rem] text-gray-600 leading-relaxed mb-4">
-              Send from your payout account straight to a mobile money number. It goes instantly to the verified account at any amount — no approval lock.
+              Send from your payout account to a mobile money number. The amount is reserved and queued for payment; the status updates here once it lands.
             </p>
             <form onSubmit={doDisburse} className="grid gap-3">
               <div>

@@ -7,16 +7,15 @@
  *
  *   ingress layer (gateway.ts: request IDs, logs, security headers,
  *   body ceiling, rate limit — provider webhooks exempt)
- *     → webhook ingress   POST /provider/{provider}/callback/{token}
- *                         POST /provider/onewallet/callback (Ed25519)
+ *     → webhook ingress   POST /provider/onewallet/callback (Ed25519)
  *     → API               /v1/* (auth, admin, me, checkout, links…)
  *     → worker jobs       in-process (callback consumer, status
  *                         poller, webhook sender, payout dispatcher,
- *                         reconciliation, auto-withdrawal, sweep)
+ *                         reconciliation, auto-withdrawal)
  *
  * Env is set ONCE on this service: DATABASE_URL /
  * CREDENTIAL_VAULT_KEY → api+worker, UPSTASH_REDIS_* → ingress
- * queue + callback consumer, *_CALLBACK_TOKEN → ingress,
+ * queue + callback consumer,
  * FRONTEND_URL/CORS_ORIGINS → api CORS, PUBLIC_CALLBACK_BASE_URL
  * (or CALLBACK_BASE_URL) → callback URLs shown in admin. Gateway
  * keys are NOT env: they are set in Admin Settings.
@@ -36,7 +35,6 @@ import { resolve } from 'node:path';
 import { createApiRuntime, frontendOrigins } from '@kevpay/api';
 import { createIngressHandler, callbackTokensFromEnv } from '@kevpay/ingress';
 import { RedisQueue } from '@kevpay/queue';
-import { Vault, getYebeckSettings } from '@kevpay/db';
 import { createOneWalletWebhookVerifier } from '@kevpay/provider-onewallet';
 import { createGatewayServer, type ReadinessReport } from './gateway.js';
 
@@ -127,30 +125,6 @@ export async function main(): Promise<void> {
     worker: workerOn,
   });
 
-  // Stored Yebeck callback-token adoption: Admin Settings mints/
-  // stores the token and displays a webhook URL carrying it, but
-  // ingress only knew env tokens — save keys in admin and the
-  // displayed URL would 404 unless YEBECK_CALLBACK_TOKEN was also
-  // copied into env. One process holds DB+vault+ingress, so merge
-  // the stored token into the live map at boot and refresh every
-  // minute (a fresh admin save starts working without a restart).
-  // Stored wins over env: it is the token in the displayed URL.
-  const adoptStoredTokens = async (): Promise<void> => {
-    let vault: Vault | null = null;
-    try { vault = Vault.fromEnv(); } catch { return; }
-    try {
-      const creds = await getYebeckSettings(runtime.sql, vault);
-      if (creds?.callbackToken && tokens.yebeck !== creds.callbackToken) {
-        if (tokens.yebeck) log('warn', 'stored yebeck callback token differs from env — using the stored one (it is the URL Admin Settings displays)');
-        tokens.yebeck = creds.callbackToken;
-        log('info', 'ingress: adopted stored yebeck callback token from Admin Settings');
-      }
-    } catch { /* DB not ready / pre-migration: env tokens still apply */ }
-  };
-  await adoptStoredTokens();
-  const tokenRefresh = setInterval(() => { void adoptStoredTokens(); }, 60_000);
-  tokenRefresh.unref();
-
   const queueForIngress = queue ?? ({
     enqueue: async () => { throw new Error('redis_not_configured'); },
   } as unknown as RedisQueue);
@@ -227,7 +201,7 @@ export async function main(): Promise<void> {
       health: '/health',
       readiness: '/health/ready',
     });
-    log('info', `webhook URLs look like: ${baseUrl}/provider/{provider}/callback/<token> and ${baseUrl}/provider/onewallet/callback (exact URLs are shown in Admin Settings)`);
+    log('info', `webhook URL: ${baseUrl}/provider/onewallet/callback (Ed25519, shown in Admin Settings)`);
   });
 
   let shuttingDown = false;
@@ -235,7 +209,6 @@ export async function main(): Promise<void> {
     if (shuttingDown) process.exit(1);
     shuttingDown = true;
     log('info', `${signal} — draining (finishing in-flight requests, stopping worker)`);
-    clearInterval(tokenRefresh);
     runtime.stopWorker();
     server.close(() => {
       log('info', 'stopped cleanly', { ingress: ingress.stats });

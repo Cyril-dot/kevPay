@@ -8,10 +8,10 @@ import { EmptyState, FilterChips, LoadingState, Notice, PageHeader, Pill } from 
 interface Merchant {
   id: string; publicId: string; legalName: string; tradingName: string | null; status: string; createdAt: string;
   documentsUploaded: number; documentsApproved: number; payableMinor: string; liveCharges: number;
-  feeAkwaPayBpsOverride: number | null; feeReserveBpsOverride: number | null;
+  feeKevpayBpsOverride: number | null; feeReserveBpsOverride: number | null;
 }
 
-/** Platform defaults, mirrored for display: FEE_AKWAPAY_BPS / FEE_RESERVE_BPS. */
+/** Platform defaults, mirrored for display: FEE_KEVPAY_BPS / FEE_RESERVE_BPS. */
 export const DEFAULT_FEE_BPS = 500;
 export const DEFAULT_RESERVE_BPS = 500;
 
@@ -146,7 +146,7 @@ export default function MerchantsPage() {
 
       <div className="grid gap-3">
         {rows?.map((m) => {
-          const effectiveFee = m.feeAkwaPayBpsOverride ?? DEFAULT_FEE_BPS;
+          const effectiveFee = m.feeKevpayBpsOverride ?? DEFAULT_FEE_BPS;
           return (
             <article key={m.id} className="bg-white border border-[#e5e7eb] rounded-2xl p-4 sm:p-5 shadow-[0_10px_30px_-20px_rgba(17,24,39,0.35)]">
               <div className="flex items-start gap-3 flex-wrap">
@@ -166,7 +166,7 @@ export default function MerchantsPage() {
                 <Figure
                   label="Commission rate"
                   value={bpsToPct(effectiveFee)}
-                  hint={m.feeAkwaPayBpsOverride === null ? "platform default" : "custom"}
+                  hint={m.feeKevpayBpsOverride === null ? "platform default" : "custom"}
                 />
                 {/* What we owe them. The first thing anyone should
                     look at before suspending an account. */}
@@ -325,7 +325,7 @@ function FeesDialog({
 
   useEffect(() => {
     if (!m) return;
-    setFeePct(((m.feeAkwaPayBpsOverride ?? DEFAULT_FEE_BPS) / 100).toString());
+    setFeePct(((m.feeKevpayBpsOverride ?? DEFAULT_FEE_BPS) / 100).toString());
     setReservePct(((m.feeReserveBpsOverride ?? DEFAULT_RESERVE_BPS) / 100).toString());
     setError(null);
   }, [m]);
@@ -369,9 +369,9 @@ function FeesDialog({
   return (
     <Dialog open onClose={onClose} title={`Commission — ${m.legalName}`}>
       <p className="text-[0.9rem] text-[#4b5563]">
-        {m.feeAkwaPayBpsOverride === null
+        {m.feeKevpayBpsOverride === null
           ? <>Currently on the platform default of <b>{bpsToPct(DEFAULT_FEE_BPS)}</b>.</>
-          : <>Currently on a custom rate of <b>{bpsToPct(m.feeAkwaPayBpsOverride)}</b>.</>}
+          : <>Currently on a custom rate of <b>{bpsToPct(m.feeKevpayBpsOverride)}</b>.</>}
         {" "}Changes apply to future charges only.
       </p>
 

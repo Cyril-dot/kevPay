@@ -1,7 +1,6 @@
--- 043: One Wallet gateway settings + active-gateway widening.
+-- 043: One Wallet gateway settings + active-gateway heal.
 --
--- One Wallet joins as a selectable active gateway, wired exactly
--- like FastPay/InstantPay runs it: ONE admin-set secret (the
+-- One Wallet is the only gateway: ONE admin-set secret (the
 -- Bearer API key, ok_live_… / ok_test_…), set from the admin
 -- console, NOT from environment variables (ONEWALLET_API_KEY is
 -- only a fallback). There is NO webhook secret and NO callback
@@ -19,18 +18,15 @@
 --                    503s, never a silent fallover to another
 --                    gateway while One Wallet is selected.
 --
--- Same single-row shape as yebeck_settings (migration 033). The
--- row is created lazily by the first admin save (no seed row):
+-- The row is created lazily by the first admin save (no seed row):
 -- an absent row means "One Wallet not configured in the panel"
 -- and every reader fails soft to that (env fallback may apply).
 --
--- active_gateway widens to include 'onewallet'. Existing values
--- (blupay/mojopay/yebeck) stay valid — no row is renamed, the
--- owner flips the toggle from the console when ready. The
--- constraint name is not assumed (migration 034 pattern): drop
--- every constraint whose name mentions active_gateway, then add
--- the single canonical constraint back. Auto-runs on migrate at
--- boot — no manual SQL.
+-- active_gateway allows only 'onewallet'; any saved legacy value
+-- heals to 'onewallet' before the canonical CHECK is added. The
+-- constraint name is not assumed: drop every constraint whose
+-- name mentions active_gateway, then add the single canonical
+-- constraint back. Auto-runs on migrate at boot — no manual SQL.
 
 BEGIN;
 
@@ -57,8 +53,11 @@ BEGIN
   END LOOP;
 END $$;
 
+UPDATE platform_settings SET active_gateway = 'onewallet'
+ WHERE active_gateway <> 'onewallet';
+
 ALTER TABLE platform_settings
   ADD CONSTRAINT platform_settings_active_gateway_check
-  CHECK (active_gateway IN ('blupay', 'mojopay', 'yebeck', 'onewallet'));
+  CHECK (active_gateway IN ('onewallet'));
 
 COMMIT;

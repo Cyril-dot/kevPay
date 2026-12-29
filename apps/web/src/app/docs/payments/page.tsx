@@ -6,13 +6,11 @@ export default function Payments() {
       <H1>Payments</H1>
       <P>A payment intent represents one attempt to collect money from one customer.</P>
 
-      <Note tone="info" title="Ghana and Nigeria, one endpoint">
-        The same <Code>/v1/payment_intents</Code> endpoint handles both currencies. Which fields
-        are required — and what <Code>next_action</Code> comes back — depends on{" "}
-        <Code>currency</Code> and <Code>method</Code> together, not on any separate
-        country-specific route. One honest caveat: the NGN methods validate, but no
-        Nigeria gateway is registered on the live deployment, so an NGN payment
-        cannot complete there today — build for GHS unless told otherwise.
+      <Note tone="info" title="Ghana mobile money, direct prompt">
+        <Code>/v1/payment_intents</Code> collects Ghana cedis by direct MoMo
+        prompt (MTN, Telecel, AirtelTigo). There is no hosted checkout page
+        and no redirect: the customer confirms on the checkout page, then
+        approves the prompt on their handset.
       </Note>
 
       <H2 id="create">Create a payment intent</H2>
@@ -22,12 +20,11 @@ export default function Payments() {
       <Table
         head={["Field", "Type", "Required", "Notes"]}
         rows={[
-          [<Code key="a">amount</Code>, "integer", "yes", <span key="1"><strong>Minor units.</strong> Pesewas for GHS, kobo for NGN — both are 2 decimal places, so GH&#8373; 250.00 and &#8358;250.00 are each written as 25000. Decimals are rejected. No single deposit above 5,000.00 in the charge currency (<Code>amount_above_maximum</Code>); the 3% fee grosses up from there, so the largest prompt a customer can see is 5,150.00.</span>],
-          [<Code key="b">currency</Code>, "string", "yes", <span key="2"><Code>GHS</Code> or <Code>NGN</Code>. Defaults to <Code>GHS</Code> if omitted.</span>],
+          [<Code key="a">amount</Code>, "integer", "yes", <span key="1"><strong>Minor units.</strong> Pesewas for GHS — GH&#8373; 250.00 is written as 25000. Decimals are rejected. No single deposit above GH&#8373;5,000.00 (<Code>amount_above_maximum</Code>); the 3% fee grosses up from there, so the largest prompt a customer can see is GH&#8373;5,150.00.</span>],
+          [<Code key="b">currency</Code>, "string", "yes", <span key="2"><Code>GHS</Code>. Defaults to <Code>GHS</Code> if omitted.</span>],
           [<Code key="c">reference</Code>, "string", "yes", "Your own order id. Unique within your account."],
-          [<Code key="d">method</Code>, "string", "yes", <span key="3"><Code>mobile_money</Code> (GHS only), <Code>bank_transfer</Code> (NGN only), <Code>ussd</Code> (NGN only), or <Code>card</Code> (NGN only).</span>],
-          [<Code key="e">network</Code>, "string", "for mobile_money", <span key="4"><Code>MTN</Code>, <Code>TELECEL</Code> or <Code>AIRTELTIGO</Code>. Ghana only — there is no Nigerian equivalent field, see <Code>bank_code</Code> below for the NGN USSD case.</span>],
-          [<Code key="k">bank_code</Code>, "string", "for ussd", <span key="6">The customer's own bank's numeric code (e.g. <Code>058</Code> for GTBank), not a mobile network. Fetch valid codes from <Code>GET /v1/banks?country=NG</Code> below and let the customer pick their bank — do not ask them to type this from memory.</span>],
+          [<Code key="d">method</Code>, "string", "yes", <span key="3"><Code>mobile_money</Code> — direct MoMo prompt.</span>],
+          [<Code key="e">network</Code>, "string", "for mobile_money", <span key="4"><Code>MTN</Code>, <Code>TELECEL</Code> or <Code>AIRTELTIGO</Code>.</span>],
           [<Code key="f">customer.phone</Code>, "string", "for mobile_money", <span key="5">Local or international. <Code>0244123456</Code> and <Code>233244123456</Code> both work.</span>],
           [<Code key="g">customer.email</Code>, "string", "no", "Pass it when you have it — the receipt goes there."],
           [<Code key="h">description</Code>, "string", "no", "Shown to the customer on the prompt where the network supports it."],
@@ -38,19 +35,9 @@ export default function Payments() {
 
       <H3>Method × currency</H3>
       <P>
-        Each payment method is only valid for one currency. Sending <Code>mobile_money</Code> with{" "}
-        <Code>currency: &quot;NGN&quot;</Code>, for example, returns a 400 — mobile money collection for
-        Nigeria (OPay-style wallets) is not wired up yet and is tracked separately from bank
-        transfer/USSD/card. And the NGN methods below validate but cannot complete on the
-        live deployment: no Nigeria gateway is registered there today.
+        One method, one currency: <Code>mobile_money</Code> in <Code>GHS</Code>,
+        collected by direct MoMo prompt. Anything else returns a 400.
       </P>
-      <Table
-        head={["Currency", "Available methods"]}
-        rows={[
-          ["GHS", <span key="1"><Code>mobile_money</Code></span>],
-          ["NGN", <span key="2"><Code>bank_transfer</Code>, <Code>ussd</Code>, <Code>card</Code></span>],
-        ]}
-      />
 
       <H2 id="ghana-example">Ghana — mobile money</H2>
       <Pre label="Request">{`POST /v1/payment_intents
@@ -115,7 +102,7 @@ Content-Type: application/json
       <H2 id="ghana-banks">Ghana — banks</H2>
       <Endpoint method="GET" path="/v1/banks?country=GH" />
       <P>
-        Public — no API key required. The live Ghana rail lists the 23 Ghana banks
+        Public — no API key required. kevPay lists the 23 Ghana banks
         (codes <Code>3003xx</Code>) for the bank-transfer destination picker on
         disbursements.
       </P>
@@ -128,151 +115,23 @@ Content-Type: application/json
   ]
 }`}</Pre>
 
-      <H2 id="nigeria-bank-transfer">Nigeria — bank transfer</H2>
-      <Note tone="warn" title="Not live">
-        No Nigeria gateway is registered on the live deployment, so an NGN payment
-        cannot complete there today. This section documents how the rail behaves
-        when it is configured — do not build against it for live traffic.
-      </Note>
-      <P>
-        A dynamic (one-time) virtual account number is generated for this exact charge. The
-        customer transfers the exact amount into it from their own banking app or USSD — there is
-        no push prompt to wait for, so the checkout experience is fundamentally different from
-        mobile money. Show the account number, bank name, and a countdown; do not reuse
-        &ldquo;check your phone&rdquo; copy here.
-      </P>
-
-      <Pre label="Request">{`POST /v1/payment_intents
-Authorization: Bearer sk_test_...
-Idempotency-Key: 3a7c9e12-...
-Content-Type: application/json
-
-{
-  "amount": 500000,
-  "currency": "NGN",
-  "method": "bank_transfer",
-  "customer": { "email": "chidi@example.com" },
-  "reference": "order-4472"
-}`}</Pre>
-
-      <Pre label="201 Created">{`{
-  "id": "pi_01HXAB",
-  "object": "payment_intent",
-  "status": "requires_action",
-  "amount": 510000,
-  "merchant_amount": 500000,
-  "fee_charged_to_customer": 10000,
-  "currency": "NGN",
-  "reference": "order-4472",
-  "next_action": {
-    "type": "virtual_account",
-    "accountNumber": "8901234567",
-    "bankName": "Wema Bank",
-    "accountName": "kevPay",
-    "expiresAt": "2026-08-02T13:42:00Z"
-  },
-  "client_secret": "cs_...",
-  "checkout_url": "https://your-domain.example/checkout/pi_01HXAB?cs=cs_...",
-  "created_at": "2026-08-02T12:42:00Z"
-}`}</Pre>
-
-      <Note tone="warn" title="Dynamic virtual accounts expire — typically in 1 hour">
-        If the customer does not complete the transfer before <Code>next_action.expiresAt</Code>,
-        the account stops accepting funds. Your checkout UI should show a live countdown, same as
-        the MoMo prompt timer.
-      </Note>
-
-      <H2 id="nigeria-ussd">Nigeria — USSD</H2>
-      <Note tone="warn" title="Not live">
-        No Nigeria gateway is registered on the live deployment, so an NGN payment
-        cannot complete there today. This section documents how the rail behaves
-        when it is configured — do not build against it for live traffic.
-      </Note>
-      <P>
-        The customer dials their own bank&rsquo;s USSD code and completes the payment from that menu.
-        This requires <Code>bank_code</Code> — the customer&rsquo;s bank, identified by its numeric
-        code, not a mobile network. Fetch the list of valid codes first so your checkout can show a
-        bank picker rather than a free-text field.
-      </P>
-
-      <H3>List Nigerian banks</H3>
-      <Endpoint method="GET" path="/v1/banks?country=NG" />
-      <P>
-        Public — no API key required. This is reference data your checkout page needs before a
-        payment method is even chosen, so it is not gated behind authentication. The list
-        comes from the active rail: on the live Ghana rail (Yebeck) this answers{" "}
-        <Code>502</Code> — Yebeck lists Ghana banks only — and the Nigeria list is served
-        when the Flutterwave rail is configured.
-      </P>
-
-      <Pre label="200 OK">{`{
-  "data": [
-    { "code": "044", "name": "Access Bank" },
-    { "code": "058", "name": "Guaranty Trust Bank" },
-    { "code": "057", "name": "Zenith Bank" }
-  ]
-}`}</Pre>
-
-      <Pre label="Request">{`POST /v1/payment_intents
-Authorization: Bearer sk_test_...
-Idempotency-Key: 5d2f8a01-...
-Content-Type: application/json
-
-{
-  "amount": 250000,
-  "currency": "NGN",
-  "method": "ussd",
-  "bank_code": "058",
-  "customer": { "email": "ngozi@example.com" },
-  "reference": "order-4473"
-}`}</Pre>
-
-      <Pre label="201 Created">{`{
-  "id": "pi_01HXCD",
-  "object": "payment_intent",
-  "status": "requires_action",
-  "amount": 255000,
-  "merchant_amount": 250000,
-  "fee_charged_to_customer": 5000,
-  "currency": "NGN",
-  "reference": "order-4473",
-  "next_action": {
-    "type": "await_prompt",
-    "expires_at": "2026-08-02T12:47:00Z",
-    "ussd_fallback": "*737*50*2500#"
-  },
-  "client_secret": "cs_...",
-  "checkout_url": "https://your-domain.example/checkout/pi_01HXCD?cs=cs_...",
-  "created_at": "2026-08-02T12:42:00Z"
-}`}</Pre>
-
       <H2 id="next-action">Handling next_action</H2>
       <P>
-        Branch on <Code>next_action.type</Code>. When it appears depends on the rail: on the
-        Yebeck rail (Ghana) create returns <Code>next_action: null</Code> and the action
-        is set once the customer verifies their number on the checkout page; on other
-        rails it can be returned at creation. The checkout page handles the branch for
-        you — this table is for merchants driving their own UI.
+        Branch on <Code>next_action.type</Code>. Create returns
+        <Code>next_action: null</Code>; the action is set once the customer
+        verifies their number on the checkout page. The checkout page handles
+        the branch for you — this table is for merchants driving their own UI.
       </P>
 
       <Table
         head={["Type", "What to do"]}
         rows={[
-          [<Code key="a">await_prompt</Code>, <span key="1">Show &ldquo;check your phone and approve&rdquo;. Display <Code>ussd_fallback</Code> if present — it only appears on the Nigeria USSD rail, which is not live.</span>],
-          [<Code key="e">virtual_account</Code>, <span key="4"><strong>NGN bank_transfer only — not live.</strong> Show <Code>accountNumber</Code>, <Code>bankName</Code>, and <Code>accountName</Code> for the customer to transfer into. Show a countdown to <Code>expiresAt</Code>. There is nothing to &ldquo;wait for a buzz&rdquo; on — the customer must actively act.</span>],
-          [<Code key="b">redirect</Code>, <span key="2">Send the browser to <Code>next_action.url</Code>.</span>],
+          [<Code key="a">await_prompt</Code>, <span key="1">Show &ldquo;check your phone and approve&rdquo;.</span>],
           [<Code key="c">submit_otp</Code>, <span key="3">Collect the code and POST it to <Code>/v1/payment_intents/{"{id}"}/validate</Code> with <Code>{"{ otp }"}</Code>. A wrong code answers <Code>402 otp_invalid</Code>.</span>],
-          [<Code key="f">submit_pin</Code>, <span key="5">Collect the PIN and POST it to the same <Code>/v1/payment_intents/{"{id}"}/validate</Code> endpoint.</span>],
           [<Code key="d">none</Code>, "Nothing to do. Wait for the webhook."],
         ]}
       />
 
-      <Note tone="warn" title="Show the USSD fallback when the rail provides one">
-        Push prompts do not always arrive. Networks drop them, handsets are off, people are on the
-        underground at Kaneshie. The USSD string lets the customer finish paying anyway, and
-        surfacing it is worth several points of conversion. The live Ghana rail has no
-        USSD fallback — this only applies on the Nigeria USSD rail.
-      </Note>
 
       <H2 id="retrieve">Retrieve a payment intent</H2>
       <Endpoint method="GET" path="/v1/payment_intents/{id}" />
@@ -318,8 +177,8 @@ Content-Type: application/json
         checkout account check always proceed, and the prompt itself is the final check.
       </P>
       <Note tone="warn" title="Available on the live Ghana rail">
-        The Yebeck rail looks the number up and returns the registered account-holder
-        name, so on the live Ghana rail this endpoint answers with <Code>verified: true</Code> and
+        The number is looked up and the registered account-holder name is
+        returned, so this endpoint answers with <Code>verified: true</Code> and
         the account name. Only a <Code>verified: true</Code> answer approves sending the prompt —
         and the checkout page runs the same lookup for you, but it never blocks the payment
         either: the prompt itself is the final check.
@@ -405,7 +264,7 @@ Content-Type: application/json
       </P>
 
       <H3>Check the account name</H3>
-      <Endpoint method="POST" path="/v1/checkout/{id}/yebeck?cs={client_secret}" />
+      <Endpoint method="POST" path="/v1/checkout/{id}/prepare?cs={client_secret}" />
       <Pre label="Request">{`{
   "phone": "0244123456",
   "network": "MTN"
@@ -418,8 +277,8 @@ Content-Type: application/json
         call returns the stored binding, never a second lookup. The body may be empty (<Code>{`{}`}</Code> or no body at all): the
         call then falls back to the phone and network the intent was created with, and
         refuses <Code>400 phone_required</Code> only when the intent has no stored
-        phone. <Code>503 yebeck_unavailable</Code> when Yebeck is not the active
-        gateway; <Code>410 checkout_expired</Code> when the checkout has expired.
+        phone. <Code>503 gateway_unavailable</Code> when the gateway is not
+        configured; <Code>410 checkout_expired</Code> when the checkout has expired.
       </P>
 
       <H3>Send the MoMo prompt</H3>

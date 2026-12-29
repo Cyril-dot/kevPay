@@ -161,11 +161,11 @@ export async function verifyPayments(databaseUrl: string): Promise<number> {
 
   await sql`
     INSERT INTO provider_attempts (charge_id, merchant_id, mode, provider_key, adapter_version, attempt_number, operation, provider_ref, outcome, error_code, failed_over, started_at, latency_ms)
-    VALUES (${chargeId}::uuid, ${MERCHANT_ID}::uuid, 'test'::api_mode, 'nalo', 'v1', 1, 'collection', NULL, 'error', 'PROVIDER_UNAVAILABLE', true, now(), 812)
+    VALUES (${chargeId}::uuid, ${MERCHANT_ID}::uuid, 'test'::api_mode, 'onewallet', 'v1', 1, 'collection', NULL, 'error', 'PROVIDER_UNAVAILABLE', true, now(), 812)
   `;
   await sql`
     INSERT INTO provider_attempts (charge_id, merchant_id, mode, provider_key, adapter_version, attempt_number, operation, provider_ref, outcome, started_at, latency_ms)
-    VALUES (${chargeId}::uuid, ${MERCHANT_ID}::uuid, 'test'::api_mode, 'flutterwave', 'v4', 2, 'collection', ${providerRef}, 'ok', now(), 1204)
+    VALUES (${chargeId}::uuid, ${MERCHANT_ID}::uuid, 'test'::api_mode, 'onewallet', 'v4', 2, 'collection', ${providerRef}, 'ok', now(), 1204)
   `;
 
   const attempts = (await sql`
@@ -183,7 +183,7 @@ export async function verifyPayments(databaseUrl: string): Promise<number> {
 
   const found = (await sql`
     SELECT charge_id FROM provider_attempts
-    WHERE provider_key = 'flutterwave' AND provider_ref = ${providerRef}
+    WHERE provider_key = 'onewallet' AND provider_ref = ${providerRef}
   `) as unknown as Array<{ charge_id: string }>;
 
   // This is the exact query an inbound callback performs. Scoped by provider

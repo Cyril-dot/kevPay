@@ -4,7 +4,7 @@
  * The design decision that matters most here is WHEN test keys get issued:
  * at `pending_kyb`, not at `active`. A developer evaluates you in the first
  * twenty minutes. If they hit a wall waiting on a compliance queue that runs
- * on business days, they close the tab and integrate Paystack instead.
+ * on business days, they close the tab and integrate the gateway instead.
  *
  * Live keys wait for approval. Test keys do not.
  */

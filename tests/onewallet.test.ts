@@ -275,15 +275,15 @@ test('selected One Wallet is never substituted when unconfigured', async () => {
   assert.equal(
     resolveGatewayKey({
       activeGateway: 'onewallet',
-      isRegistered: (k) => k === 'blupay' || k === 'yebeck',
-      defaultKey: 'blupay',
+      isRegistered: () => false,
+      defaultKey: 'onewallet',
     }),
     'onewallet',
   );
 
   const built: BuiltProviders = {
     providers: new Map(),
-    defaultProviderKey: 'blupay',
+    defaultProviderKey: 'onewallet',
     summary: [],
   };
   const noKey = await ensureOneWalletProvider(built, { env: {} });

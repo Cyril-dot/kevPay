@@ -1,6 +1,6 @@
 # kevPay API
 
-Accept mobile money, card and bank payments in Ghana through one integration.
+Accept mobile money payments in Ghana through one integration — direct MoMo prompt, GHS only.
 
 Base URL: `$KEVPAY_API_URL/v1` — set `KEVPAY_API_URL` to your API host
 (e.g. `https://api.yourdomain.example`; your exact host is shown in
@@ -32,7 +32,7 @@ clears — Dashboard → Developers → New test key. Everything behaves identic
 moves and no prompts reach real handsets.
 
 ```
-sk_test_...  →  test mode — the mock rail, fake money
+sk_test_...  →  test mode — no real prompt, no real money
 sk_live_...  →  real customers, real GHS
 ```
 
@@ -118,7 +118,7 @@ pending or processing payments never redirect, and the return itself is not proo
 payment. Refreshing after a success starts a fresh payment session.
 
 If you drive your own UI instead of the checkout page, the three calls are
-`POST /v1/checkout/{id}/yebeck` (account check), `POST /v1/checkout/{id}/momo`
+`POST /v1/checkout/{id}/prepare` (account check), `POST /v1/checkout/{id}/momo`
 (send the prompt), and `GET /v1/checkout/{id}` (status) — see [Direct checkout](#direct-checkout)
 below. Both POSTs accept an empty body and fall back to the number the intent was
 created with.
@@ -137,11 +137,8 @@ If you drive your own UI instead of the checkout page, branch on `next_action.ty
 
 | `type` | What to do |
 |---|---|
-| `await_prompt` | Show "check your phone and approve". Display `ussd_fallback` if present — a meaningful share of prompts never arrive, and the USSD string rescues those payments. |
-| `redirect` | Send the browser to `next_action.url`. |
+| `await_prompt` | Show "check your phone and approve". |
 | `submit_otp` | Collect the OTP and `POST /v1/payment_intents/{id}/validate` with `{ otp }`. A wrong code answers `402 otp_invalid`. |
-| `submit_pin` | Collect the PIN and POST it to the same `/validate` endpoint. |
-| `virtual_account` | NGN bank transfer only. Show `accountNumber`, `bankName` and `accountName`, with a countdown to `expiresAt`. |
 | `none` | Nothing to do; wait for the webhook. |
 
 Or skip all of that and redirect to `checkout_url`, which handles every branch for you.
@@ -167,7 +164,7 @@ grossed total. When the charge is still open this read also re-queries the gatew
 ### Check the account name
 
 ```http
-POST /v1/checkout/{id}/yebeck?cs={client_secret}
+POST /v1/checkout/{id}/prepare?cs={client_secret}
 ```
 
 ```json
@@ -181,8 +178,8 @@ no adapter) returns `201` with `account_name: null` — the prompt itself is the
 final check. A repeat call returns the stored binding (`200`), never a second
 lookup. The body may be empty (`{}` or no body at all): the call then falls back to
 the phone and network the intent was created with, and refuses `400 phone_required`
-only when the intent has no stored phone. `503 yebeck_unavailable` when Yebeck is
-not the active gateway; `410 checkout_expired` when the checkout has expired.
+only when the intent has no stored phone. `503 gateway_unavailable` when the gateway is
+not configured; `410 checkout_expired` when the checkout has expired.
 
 ### Send the MoMo prompt
 
@@ -195,12 +192,17 @@ POST /v1/checkout/{id}/momo?cs={client_secret}
 ```
 
 Sends the prompt to the customer's handset. `201` means `processing` / `await_prompt`
-— the prompt is out. Like `/yebeck`, the body may be empty and the call then uses the
+— the prompt is out. Like `/prepare`, the body may be empty and the call then uses the
 number bound by the account check. `409 already_submitted` when a prompt is already
 waiting — poll instead, never a second prompt. `410 checkout_expired` when the
 checkout has expired. Nothing is charged and no prompt is sent by the account check
 above — only this call sends the prompt, and only after the customer confirmed on
 the consent screen.
+After `POST /momo`, branch on `next_action`: `await_prompt` means
+approve the prompt on the phone; `submit_otp` means collect the code
+and `POST /v1/checkout/{id}/validate?cs={client_secret}` with
+`{ otp }` — only then does the prompt go out. OTP is only ever asked
+for when the gateway returns `submit_otp`.
 
 ### Validate an OTP at checkout
 
@@ -212,7 +214,7 @@ POST /v1/checkout/{id}/validate?cs={client_secret}
 { "otp": "123456" }
 ```
 
-For the rails that ask for one. A wrong code answers `402 otp_invalid`. The
+Only when the gateway returns `submit_otp`. A wrong code answers `402 otp_invalid`. The
 merchant-API equivalent is `POST /v1/payment_intents/{id}/validate` with your
 secret key.
 
@@ -315,9 +317,9 @@ created → requires_action → processing → succeeded
                                        ↘ unknown → succeeded / failed
 ```
 
-On the Yebeck rail (Ghana) create returns `created` and the intent only moves to
-`requires_action` once the customer verifies their number on the checkout page. On the Flutterwave rail
-(Nigeria) create returns `requires_action` directly, with the `next_action` to branch on.
+Create returns `created` and the intent only moves to
+`requires_action` once the customer verifies their number on the
+checkout page; the prompt is sent only after they confirm.
 
 `unknown` is the one to handle properly. It means we asked a gateway to move money and did not get a clear answer — usually a timeout. The money may or may not have left the customer's wallet.
 
@@ -329,20 +331,19 @@ We never guess and we never re-charge. The intent stays `unknown` while we poll 
 
 ## Gateways
 
-There is one active gateway at a time. For Ghana it is **Yebeck** — direct mobile money
-prompt on MTN, Telecel and AirtelTigo, plus account-name lookup and automatic payouts.
-There is no hosted checkout and no card on this rail. For Nigeria it is **Flutterwave** (v3 by default,
-v4 when configured) — bank transfer, USSD and card. Other adapters (Nalo, expressPay,
-RushPay, Moolre, BluPay, MojoPay) exist in the code but are dormant: they only register
-when their credentials are configured, and they are not the live rail.
+kevPay runs one gateway: **One Wallet** — direct mobile money prompt
+on MTN, Telecel and AirtelTigo, plus account-name lookup. The active
+gateway is fixed; there is no gateway selector and no failover. There
+is no hosted checkout and no card.
 
-You do not choose a gateway per charge, and there is no failover between gateways: if the
-active gateway is down, the charge fails with `provider_unavailable` rather than silently
-moving to another rail. You cannot pin a gateway or connect your own gateway account —
+You do not choose a gateway per charge: if the gateway is down or not
+configured, the charge fails honestly (`provider_unavailable` /
+`gateway_unavailable`) rather than silently moving to another rail.
+You cannot pin a gateway or connect your own gateway account —
 gateway credentials are set by the platform admin, not by merchants.
 
-The gateway never appears in anything the customer sees: the checkout page and the prompt
-show your business name, never the gateway's.
+The gateway never appears in anything the customer sees: the checkout
+page and the prompt show your business name, never the gateway's.
 
 ---
 
@@ -376,30 +377,25 @@ mixed into a "5%" number.
 
 ## Withdrawals
 
-Withdrawals are automatic. Move money from your balance into your payout account, then send
-it from there:
+Move money from your balance into your payout account, then request
+a send from there:
 
 1. `POST /v1/me/payout-account/move` — moves an amount into the payout account. The 5%
    commission is taken here (an admin override can change the rate; the default is 5%).
-2. `POST /v1/me/payout-account/disburse` — creates a disbursement from the payout account
+2. `POST /v1/me/payout-account/disburse` — creates a payout from the payout account
    with `amount_minor`, `account`, `account_name` and `network`. `account_name` is
-   optional on the Yebeck rail — the lookup below supplies the verified name, and a
-   typed name is replaced by it; on rails that do not verify, the typed name is
-   required.
+   optional — the destination is checked first and a verified name
+   replaces a typed one when it comes back. The check is advisory-only:
+   a lookup that finds no account, answers without a name, or cannot
+   run never refuses the payout.
 
-A disbursement is created on the `yebeck` provider, and the account name is looked
-up first — ADVISORY-ONLY (owner order, 2026-11-27): a lookup that finds no
-account, answers without a name, or cannot run never refuses the payout; the
-verified name replaces the typed one when it comes back, and the
-disbursement itself is the final check. No approval lock (owner order,
-2026-11-27 — the ≥ GH₵1,000 approval tier is REMOVED): a disbursement is
-created `approved` and sent **instantly at any amount** — it fires through
-Yebeck as soon as it is requested, no admin involved. Payouts parked as
-`pending` by the old lock are re-driven by the worker sweep.
-
-A legacy `pending` withdrawal still shows as `pending` everywhere —
-dashboard, admin queue, and `GET /v1/me/payouts` — never "awaiting approval".
-Check status with `GET /v1/me/payouts`.
+The payout parks as `pending` with the amount reserved from your
+payout account. An admin pays the merchant, then confirms paid; a
+rejected payout refunds the reserved amount in full. Check status
+with `GET /v1/me/payouts` — it flips to paid once confirmed, never
+before. One withdrawal is at most **GH₵10,000**
+(`400 amount_too_large`). No commission is taken at the send; it was
+taken at the move.
 
 `POST /v1/me/payouts` is retired and answers `410 withdrawals_replaced` — use the
 payout-account endpoints above.
@@ -407,8 +403,7 @@ payout-account endpoints above.
 ### Admin direct withdrawal
 
 Admin-only — no API key. An admin withdraws straight from the gateway
-float (the Yebeck available balance — the same source the auto-sweep
-disburses from) to a MoMo number, on demand, with an admin session
+float (the gateway available balance) to a MoMo number, on demand, with an admin session
 (`kevpay_admin` cookie). No merchant is involved.
 
 ```http
@@ -437,22 +432,20 @@ MERCHANT withdrawal commission, and an admin withdrawing from
 the gateway float is the platform owner taking their own money,
 so commission is always 0 — whatever any per-merchant override
 says, this path never reads one. No 2% platform fee rides here
-either — that is legacy auto-withdrawal pricing only. The
-provider send fee is 0 on the Yebeck rail (Yebeck's own fee is
-reported at settlement and stamped on the row, never
-pre-deducted). The **actual amount withdrawn** is
+either — that is legacy auto-withdrawal pricing only. Any provider send fee is reported at settlement and stamped on the
+row, never pre-deducted. The **actual amount withdrawn** is
 net = gross − commission − send fee, which here is just the
 gross: GH₵5,000 → GH₵0 commission → **GH₵5,000.00 sent**.
 
 A successful withdraw returns `201` with `{ id, status, currency,
 amount_minor, commission_minor: 0, commission_percent: 0,
-provider_fee_minor, provider: "yebeck", net_minor, destination:
+provider_fee_minor, net_minor, destination:
 { account, name, network }, provider_ref, message }` — `net_minor`
 is what lands with the recipient. The payout goes through the same
 dispatcher as every merchant payout (atomic claim,
 re-query-before-resend, amount guard, two-strike rule). One
 withdrawal is at most **GH₵10,000** (`400 amount_too_large`); if
-the Yebeck float cannot cover the net, the request is refused
+the gateway float cannot cover the net, the request is refused
 with `400 insufficient_float` and nothing is sent. Send
 `Idempotency-Key`: a retry with the same key returns the original
 payout (same `id`, live status) and never pays twice. Finance and
@@ -462,9 +455,9 @@ endpoint answers `409 migration_required`.
 
 #### Gateway float balance
 
-Admin-only — no API key. A live read of the Yebeck available
+Admin-only — no API key. A live read of the gateway available
 balance — the same float, read the same way, as the withdrawal
-float check. No caching: every call reads Yebeck fresh, so the
+float check. No caching: every call reads the gateway fresh, so the
 number the admin sees is the number a withdrawal is judged
 against. The Withdraw tab shows it beside the form.
 
@@ -472,8 +465,8 @@ against. The Withdraw tab shows it beside the form.
 GET /v1/admin/balance
 ```
 
-`200` returns `{ provider: "yebeck", currency: "GHS",
-available_minor: 1495635 }`. If Yebeck cannot be reached the
+`200` returns `{ currency: "GHS",
+available_minor: 1495635 }`. If the gateway cannot be reached the
 endpoint answers `503 balance_unavailable` — never a stale or
 made-up number. Finance and owner roles can read it; support
 and reviewer cannot (`403 forbidden`).

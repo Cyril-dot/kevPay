@@ -5,7 +5,7 @@
  * The PaymentProvider implementation in index.ts goes through the
  * shared HttpClient instead, because provider calls must record
  * attempts and obey the timeout-is-AMBIGUOUS rule. These helpers
- * mirror YebeckClient: bearer auth, abort timeout, transport
+ * mirror One WalletClient: bearer auth, abort timeout, transport
  * failures THROW and each caller translates them into its own
  * outcome vocabulary. Endpoints are FastPay's exactly
  * (lib/onewallet.js): GET /account, POST /verify-number.

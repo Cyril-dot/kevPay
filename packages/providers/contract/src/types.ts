@@ -1,8 +1,8 @@
 /**
  * Canonical types. These are kevPay's model, NOT any provider's.
  *
- * Architecture §7: "Design it around *your* canonical model, never around Nalo's
- * field names — the moment you leak `payby` or Nalo's status codes into your
+ * Architecture §7: "Design it around *your* canonical model, never around the gateway's
+ * field names — the moment you leak `payby` or the gateway's status codes into your
  * core, you're welded to one provider."
  *
  * Rule of thumb when reviewing a PR: if the string 'payby', 'trans_hash',
@@ -120,7 +120,7 @@ export interface CollectionRequest {
 }
 
 /**
- * Architecture §19.6: `next_action` exists from day one even though Nalo only
+ * Architecture §19.6: `next_action` exists from day one even though the gateway only
  * ever returns `await_prompt`. Retrofitting it later means changing the checkout
  * UI, the state machine, the API contract and every SDK simultaneously — under
  * deadline pressure to ship the second gateway.
@@ -135,7 +135,7 @@ export type NextAction =
        * NGN bank_transfer only. kevPay generated a one-time (dynamic)
        * virtual account and the customer must transfer the exact amount
        * into it from their own banking app or USSD. The account expires
-       * — typically 1 hour on Flutterwave's dynamic virtual accounts —
+       * — typically 1 hour on the gateway's dynamic virtual accounts —
        * after which a fresh charge must be created.
        */
       readonly type: 'virtual_account';
@@ -155,8 +155,8 @@ export interface CollectionAck {
    * Amount the provider deducts from the charge amount before settling to
    * us, in minor units — charge amount minus the provider's stated
    * settlement figure. Zero when the customer bears the provider's fee on
-   * top of the amount (MojoPay fee_mode 'on_top'). Undefined when the
-   * provider does not state its settlement at initiation (BluPay), in which
+   * top of the amount (the gateway fee_mode 'on_top'). Undefined when the
+   * provider does not state its settlement at initiation (the gateway), in which
    * case reporting falls back to that provider's standing formula.
    */
   readonly providerFeeDeductionMinor?: bigint;
@@ -183,7 +183,7 @@ export interface PayoutRequest {
 export interface PayoutAck {
   readonly providerRef: string;
   readonly status: CanonicalStatus;
-  /** The fee the provider itself states for this payout, in minor units, when it states one (MojoPay fee_amount). */
+  /** The fee the provider itself states for this payout, in minor units, when it states one (the gateway fee_amount). */
   readonly providerFeeMinor?: bigint;
   readonly raw?: unknown;
 }
@@ -201,7 +201,7 @@ export interface StatusResult {
   readonly providerTransactionId?: string;
   /**
    * The fee the provider itself states for this payment, in minor
-   * units, when it states one (Yebeck states it on disbursements).
+   * units, when it states one (One Wallet states it on disbursements).
    * Recorded at settlement for reporting; never a hard-coded rate.
    */
   readonly providerFeeMinor?: bigint;
@@ -216,7 +216,7 @@ export interface RawCallback {
   /** UNPARSED body. HMACs are computed over bytes, not over re-serialised JSON. */
   readonly body: string;
   readonly headers: Readonly<Record<string, string>>;
-  /** Path params captured by the ingress route, e.g. NALOPAY's secret path token. */
+  /** Path params captured by the ingress route, e.g. GATEWAY's secret path token. */
   readonly pathParams?: Readonly<Record<string, string>>;
   readonly sourceIp?: string;
   readonly receivedAt: string;
@@ -229,8 +229,8 @@ export type VerificationResult =
 /**
  * What a callback means, in our language.
  *
- * `requires_status_query` is not a nicety — expressPay's post-url carries only a
- * token, and NALOPAY's callback is unsigned. In both cases the callback is a
+ * `requires_status_query` is not a nicety — the gateway's post-url carries only a
+ * token, and GATEWAY's callback is unsigned. In both cases the callback is a
  * *doorbell*, not a *statement*. The worker must go and ask the provider what
  * actually happened before touching the ledger.
  */

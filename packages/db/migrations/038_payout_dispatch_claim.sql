@@ -9,7 +9,7 @@
 -- same time: the 60s sweep and the in-request instant dispatch
 -- (dispatchPayoutNow) both call dispatchOne for the same approved
 -- rows, in the same Node process, interleaving at every await — and
--- a standalone worker process could do the same. Yebeck's
+-- a standalone worker process could do the same. The provider's
 -- disbursement call takes NO reference or idempotency key from us
 -- (its body is amount + narration + recipient only), so the gateway
 -- cannot dedupe two identical sends: two calls = two disbursements.

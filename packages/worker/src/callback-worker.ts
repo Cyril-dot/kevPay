@@ -16,7 +16,7 @@
  *   8. ack the job
  *
  * Step 5 is the one people skip. None of the three real gateways signs its
- * callback body in a way that proves it was not tampered with, and expressPay's
+ * callback body in a way that proves it was not tampered with, and the gateway's
  * carries no status at all. Crediting a merchant on the strength of an inbound
  * POST is how a forged callback becomes a withdrawal.
  *
@@ -74,7 +74,7 @@ export interface WorkerDeps {
   readonly onChargeResolved?: (charge: ChargeRow, status: 'succeeded' | 'failed' | 'expired') => Promise<void>;
   /**
    * Auto-sweep (owner order, 2026-11-27): fired after a collection
-   * actually settles, so the worker can check the Yebeck float.
+   * actually settles, so the worker can check the One Wallet float.
    * Only when THIS callback moved the charge.
    */
   readonly onCollectionSettled?: (charge: ChargeRow) => Promise<void>;
@@ -209,12 +209,12 @@ export class CallbackWorker {
       finalStatus = status.value.status as PaymentStatus;
 
       // Amount check — owner's rule (2026-11-27): WHEN CONFIRMING,
-      // ADD THE 3%. Yebeck reports the gross plus its own 0.3% fee,
+      // ADD THE 3%. One Wallet reports the gross plus its own 0.3% fee,
       // not the gross alone (the pin is now 3%). Strict equality
       // against the gross mismatched EVERY paid charge and parked it
       // in manual_review instead of settling it (2026-11-27: 61
       // consecutive sweeps, 0 resolved). reportedAmountReconciles
-      // accepts any reading of Yebeck's figures that adds up to the
+      // accepts any reading of One Wallet's figures that adds up to the
       // gross; anything else is a genuine mismatch and must never be
       // credited on trust.
       const reportedAmount = status.value.amount?.amount;
@@ -236,10 +236,10 @@ export class CallbackWorker {
         await this.deps.payments.markCallbackProcessed(rawCallbackId, charge.id, 'amount mismatch');
         return { kind: 'processed', chargeId: charge.id, status: 'manual_review', ledgerWritten: false };
       }
-      if (status.value.status === 'succeeded' && reportedAmount == null && (p.providerKey === 'yebeck' || p.providerKey === 'onewallet')) {
+      if (status.value.status === 'succeeded' && reportedAmount == null && (p.providerKey === 'onewallet')) {
         // The gateway said PAID but would not state the amount — never
         // settle that on trust at the full pinned gross (see
-        // status-poller.ts: Yebeck always states the amount, so a
+        // status-poller.ts: One Wallet always states the amount, so a
         // missing one is anomalous). Park it for a human to confirm
         // the figure before any credit.
         await this.moveToManualReview(charge);
@@ -258,7 +258,7 @@ export class CallbackWorker {
       }
     }
 
-    // Captcha completion: Flutterwave sends a 'processing' callback with a
+    // Captcha completion: the gateway sends a 'processing' callback with a
     // flw_ref after the customer solves the captcha. This is not a terminal
     // status — it means OTP is now required. Update next_action and stop.
     const flwRef = typeof event.metadata?.flw_ref === 'string' ? event.metadata.flw_ref : null;
@@ -415,7 +415,7 @@ export class CallbackWorker {
       }
 
       // Auto-sweep (owner order, 2026-11-27): after the ledger
-      // write, check the Yebeck float — when it reaches the
+      // write, check the One Wallet float — when it reaches the
       // threshold the worker sweeps it to an admin wallet.
       // Only when THIS callback actually settled the charge.
       if (changed) {
@@ -507,9 +507,9 @@ export class CallbackWorker {
     return {
       correlationId: chargeId,
       log: this.log,
-      // Lets Moolre's status query use idtype:1 (our own externalref)
+      // Lets the gateway's status query use idtype:1 (our own externalref)
       // instead of idtype:2 (their returned reference) — see the comment
-      // on queryStatus() in the Moolre adapter for why that matters: their
+      // on queryStatus() in the the gateway adapter for why that matters: their
       // returned reference has been observed inconsistent/wrong on this
       // account, but our own externalref is always exactly what we sent
       // them at creation, so querying by it can never be stale or mismatched.

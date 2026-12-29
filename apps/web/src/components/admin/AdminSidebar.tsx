@@ -25,7 +25,6 @@ const ICONS: Record<string, string> = {
   "/admin/payouts": "M12 3v13m0 0 4-4m-4 4-4-4M4 19h16",
   "/admin/withdraw": "M5 12h13m0 0-4-4m4 4-4 4M4 5v14",
   "/admin/refunds": "M9 14 4 9l5-5M4 9h9a7 7 0 0 1 0 14h-3",
-  "/admin/sweep-log": "M5 6h14M5 12h14M5 18h9",
   "/admin/applications": "M7 3h7l4 4v14H7zM14 3v4h4M10 13h5M10 17h5",
   "/admin/merchants": "M4 8l1.5-4h13L20 8M4 8h16v12H4zM9 20v-6h6v6",
   "/admin/settings": "M4 8h10M18 8h2M4 16h4M12 16h8M14 5v6M8 13v6",
@@ -38,7 +37,6 @@ const GROUPS: Array<{ label: string; tabs: Array<[string, string]> }> = [
       ["Payouts", "/admin/payouts"],
       ["Withdraw", "/admin/withdraw"],
       ["Refunds", "/admin/refunds"],
-      ["Sweep log", "/admin/sweep-log"],
     ],
   },
   {

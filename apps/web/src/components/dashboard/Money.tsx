@@ -11,8 +11,8 @@ const CURRENCY_SYMBOLS: Record<string, string> = {
  * THE POINT OF THE MONOREPO
  *
  * `toDecimalString` is the exact function the backend uses to
- * format an amount before it is hashed into a NALOPAY signature
- * and before it is written to the ledger. The frontend imports
+ * format an amount before it is written to the ledger and
+ * shown on a prompt. The frontend imports
  * that same function rather than reimplementing it.
  *
  * If the two ever diverged, a merchant could see GHS 250.00 on

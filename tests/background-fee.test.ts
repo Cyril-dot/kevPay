@@ -54,7 +54,7 @@ test('GH₵100 requested: the customer pays GH₵103, the merchant is credited G
     kevpayFeeMinor: fees.kevpayMinor,
     gatewayFeeMinor: fees.gatewayMinor,
     reserveMinor: fees.reserveMinor,
-    providerKey: 'yebeck',
+    providerKey: 'onewallet',
   });
   assert.equal(entry.idempotencyKey, 'collection_succeeded:chg_fee1');
   const payable = entry.postings.filter((p) => p.account.code === 'merchant_payable');
@@ -96,7 +96,7 @@ test('platformStats: Made today sums the requested amount, never the grossed tot
   const query = seen.join('\n');
   assert.match(
     query,
-    /SUM\(amount_minor - COALESCE\(akwapay_fee_minor, 0\)\)/,
+    /SUM\(amount_minor - COALESCE\(kevpay_fee_minor, 0\)\)/,
     'Made today subtracts the pinned 3% — a GH₵100 payment counts as GH₵100, not GH₵103',
   );
 });
@@ -129,7 +129,7 @@ const PAYMENT_ROW: Record<string, string | null> = {
   amount: '10000',
   currency: 'GHS',
   status: 'succeeded',
-  settled_provider_key: 'yebeck',
+  settled_provider_key: 'onewallet',
   created_at: '2026-11-27T09:00:00.000Z',
   reference: 'order-fee-1',
   method: 'mobile_money',
@@ -154,7 +154,7 @@ async function withMeApi(fn: (base: string, seen: { queries: string[] }) => Prom
     identity: {} as never,
     payments: {} as never,
     providers: new Map(),
-    defaultProviderKey: 'yebeck',
+    defaultProviderKey: 'onewallet',
     callbackBaseUrl: 'https://hooks.test',
     meDeps: {
       sessions,
@@ -184,7 +184,7 @@ test('/v1/me/payments lists the requested amount, never the grossed total', asyn
     const query = seen.queries.join('\n');
     assert.match(
       query,
-      /amount_minor - COALESCE\(c\.akwapay_fee_minor, 0\)/,
+      /amount_minor - COALESCE\(c\.kevpay_fee_minor, 0\)/,
       'the list query itself subtracts the pinned 3%',
     );
   });

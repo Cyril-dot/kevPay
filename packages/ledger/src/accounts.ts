@@ -6,7 +6,7 @@
  *
  * This package deliberately does NOT depend on the providers packages. The
  * ledger records what happened to money; it has no business knowing that
- * NALOPAY exists. If you ever find yourself importing a provider type here,
+ * GATEWAY exists. If you ever find yourself importing a provider type here,
  * something has gone wrong upstream.
  */
 
@@ -155,7 +155,7 @@ export function specFor(code: AccountCode): AccountSpec {
 export interface AccountRef {
   readonly code: AccountCode;
   readonly merchantId?: string;
-  /** Distinguishes gateway_float:nalo from gateway_float:flutterwave. */
+  /** Distinguishes gateway_float:onewallet from gateway_float:onewallet. */
   readonly scope?: string;
   readonly currency: Currency;
   readonly mode: Mode;

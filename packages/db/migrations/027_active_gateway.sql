@@ -1,34 +1,24 @@
--- 027: active-gateway toggle + provider fee capture (owner order, 2026-10-19).
+-- 027: active-gateway column + provider fee capture.
 --
--- MojoPay joins BluPay as a full second rail. Which gateway carries
--- NEW traffic is a platform decision the owner flips from the admin
--- console, so it lives on the platform_settings singleton beside the
+-- One Wallet is the only gateway. Which gateway carries NEW traffic
+-- is recorded on the platform_settings singleton beside the
 -- payments/withdrawals switches:
 --
---   active_gateway  'blupay' (default — today's behaviour) | 'mojopay'
+--   active_gateway  'onewallet' — the only valid value. Any saved
+--                   legacy value heals to 'onewallet' (migrations
+--                   034/043 re-assert this when they replace the
+--                   CHECK constraint).
 --
--- Routing rule (charge creation + payout dispatch): a merchant pin
--- wins, else the active gateway when that provider is registered,
--- else the configured default. In-flight work is NEVER rerouted by a
--- flip: charges and payouts resolve through the provider recorded on
--- their own rows.
---
--- The two fee columns make provider send/settle costs visible per row
--- instead of being absorbed invisibly:
+-- The two fee columns make provider send/settle costs visible per
+-- row instead of being absorbed invisibly:
 --
 --   charges.provider_fee_minor   what the provider deducted from the
---     charge amount before settling to us (MojoPay: amount −
---     merchant_settlement_amount from the collection response; 0 when
---     the customer bears the fee on top). NULL for BluPay charges —
---     BluPay states no settlement at initiation, and admin gross
---     reporting keeps using its exact per-charge 2% formula for them.
+--     charge amount before settling to us. NULL when the provider
+--     states no settlement fee at initiation.
 --
---   payouts.provider_fee_minor   the provider send fee charged ON TOP
---     of a payout, debited from the funding account alongside it. On
---     the MojoPay rail this is the move-fee pass-through
---     (MOJOPAY_MOVE_FEE_BPS, default 100 = 1% of the sent amount,
---     mirroring how BluPay's wallet bills its sends amount + 1%).
---     NULL = none charged (yet).
+--   payouts.provider_fee_minor   the provider send fee on a payout.
+--     NULL = none charged (the send fee is 0; a provider-reported
+--     fee is stamped only once paid).
 
 BEGIN;
 
@@ -40,8 +30,8 @@ CREATE TABLE IF NOT EXISTS platform_settings (
   payments_enabled   BOOLEAN NOT NULL DEFAULT TRUE,
   withdrawals_enabled BOOLEAN NOT NULL DEFAULT TRUE,
   gateway_message    TEXT,
-  active_gateway     TEXT NOT NULL DEFAULT 'blupay'
-                     CHECK (active_gateway IN ('blupay', 'mojopay')),
+  active_gateway     TEXT NOT NULL DEFAULT 'onewallet'
+                     CHECK (active_gateway IN ('onewallet')),
   updated_at         TIMESTAMPTZ NOT NULL DEFAULT now(),
   updated_by         UUID
 );
@@ -49,8 +39,12 @@ CREATE TABLE IF NOT EXISTS platform_settings (
 INSERT INTO platform_settings (id) VALUES (TRUE) ON CONFLICT (id) DO NOTHING;
 
 ALTER TABLE platform_settings
-  ADD COLUMN IF NOT EXISTS active_gateway TEXT NOT NULL DEFAULT 'blupay'
-  CHECK (active_gateway IN ('blupay', 'mojopay'));
+  ADD COLUMN IF NOT EXISTS active_gateway TEXT NOT NULL DEFAULT 'onewallet'
+  CHECK (active_gateway IN ('onewallet'));
+
+-- Heal any saved legacy value to the only gateway.
+UPDATE platform_settings SET active_gateway = 'onewallet'
+ WHERE active_gateway <> 'onewallet';
 
 ALTER TABLE charges
   ADD COLUMN IF NOT EXISTS provider_fee_minor BIGINT;

@@ -1,4 +1,4 @@
--- AkwaPay ledger.
+-- KevPay ledger.
 --
 -- Double-entry, append-only, integers only. Nothing in this file can be updated
 -- or deleted once written — corrections are new reversing entries, which is what
@@ -25,7 +25,7 @@ CREATE TABLE ledger_accounts (
   merchant_id  UUID REFERENCES merchants(id),
 
   code         TEXT NOT NULL,
-  -- Distinguishes gateway_float for nalo from gateway_float for flutterwave.
+  -- Distinguishes one gateway_float scope from another (e.g. 'onewallet').
   -- NOT NULL with an empty-string default rather than nullable, because a
   -- nullable component in a unique index means NULLs never collide and you
   -- silently get duplicate accounts.

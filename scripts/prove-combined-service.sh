@@ -9,7 +9,6 @@ PORT="${PORT:-3100}"
 export PORT
 export DATABASE_URL="postgres://kevpay:kevpay@127.0.0.1:1/kevpay"
 export DIRECT_DATABASE_URL="$DATABASE_URL"
-export YEBECK_CALLBACK_TOKEN="proof-token-abcdefghijklmnop"
 unset UPSTASH_REDIS_REST_URL UPSTASH_REDIS_REST_TOKEN
 
 npm run build >/dev/null || exit 1
@@ -32,8 +31,3 @@ echo "== POST /provider/onewallet/callback (unsigned) =="
 curl -s -w '\nHTTP %{http_code}\n' -X POST "http://127.0.0.1:$PORT/provider/onewallet/callback" \
   -H 'content-type: application/json' -d '{"event":"payment.succeeded"}'
 echo
-echo "== POST /provider/yebeck/callback/<wrong-token> =="
-curl -s -w '\nHTTP %{http_code}\n' -X POST "http://127.0.0.1:$PORT/provider/yebeck/callback/wrong" -d '{}'
-echo
-echo "== POST /provider/yebeck/callback/<token> (redis down: honest 500 so provider retries) =="
-curl -s -w '\nHTTP %{http_code}\n' -X POST "http://127.0.0.1:$PORT/provider/yebeck/callback/$YEBECK_CALLBACK_TOKEN" -d '{"reference":"proof"}'

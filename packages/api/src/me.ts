@@ -29,7 +29,7 @@ import { resolveMode } from "./main.js";
  * parameter to tamper with.
  */
 
-/** Destination check for a Yebeck disbursement (POST /account-name). */
+/** Destination account lookup input. */
 export interface AccountLookupInput {
   channel: 'mobile_money' | 'bank_transfer';
   msisdn?: string;
@@ -53,29 +53,9 @@ export interface MeDeps {
    * rather than the whole dashboard failing to boot.
    */
   readonly vault?: Vault;
-  /**
-   * One-shot payout dispatch, wired in main.ts to the worker's
-   * embedded dispatcher. The payout-account flow calls it on every
-   * disbursement on a payouts-capable rail that needs no approval
-   * (2026-10-15 late evening: sends execute through the gateway API
-   * the moment they are requested); a Yebeck (`requested`) disbursement
-   * never calls it — it waits for admin approval first. When the hook
-   * is absent, the worker's sweep dispatches instead.
-   */
+  /** One-shot payout dispatch (admin float withdrawal only). */
   readonly dispatchPayoutNow?: (payout: DispatchablePayout) => Promise<void>;
-  /**
-   * Resolves the gateway a NEW payout-account disbursement is
-   * stamped with (migration 027 routing: the active gateway when
-   * registered, else the default) — returned as-is, including
-   * 'yebeck' when it is active. Wired in main.ts; absent → the
-   * historical 'blupay' stamp. The stamp is the disbursement's
-   * recorded provider — the dispatcher honours it as a pin, so a
-   * later toggle flip never reroutes a created disbursement. A
-   * 'yebeck' stamp means a lookup-first request: the SEND handler
-   * verifies the destination against Yebeck and creates the
-   * disbursement as `requested` for admin approval, then the
-   * dispatcher sends it automatically (see the disburse handler).
-   */
+  /** Disbursement provider resolver — always 'onewallet'. */
   readonly resolveDisbursementProviderKey?: () => Promise<string>;
   /**
    * Per-request payout-capability lookup over the live provider
@@ -84,32 +64,8 @@ export interface MeDeps {
    * able to send payouts).
    */
   readonly providerCanSendPayouts?: (key: string) => boolean;
-  /**
-   * Account-name lookup for Yebeck disbursements, ADVISORY-ONLY
-   * (owner order, 2026-11-27 — the payout-side twin of the
-   * 4b00f0a collection fix): the disburse endpoint asks Yebeck
-   * (POST /account-name) for the destination's name and logs the
-   * outcome, but a missing name NEVER refuses the payout — the
-   * disbursement itself is the final check. Wired in main.ts from
-   * the registered Yebeck adapter; undefined while Yebeck is
-   * unregistered, and the endpoint proceeds with the supplied
-   * name then.
-   */
+  /** Advisory account-name lookup; absent = supplied name stands. */
   readonly lookupAccountName?: (input: AccountLookupInput) => Promise<AccountLookupResult>;
-  /**
-   * Real-money backing for a payout-account move, wired in main.ts
-   * to the BluPay portal self-funding client when the portal env
-   * is configured. Called with the move's NET (what landed in the
-   * payout account) after the ledger write; implementations must
-   * not throw — funding is plumbing behind the move, and the
-   * dispatcher's retries cover its lag.
-   */
-  readonly fundPayoutWallet?: (input: {
-    amountMinor: bigint;
-    currency: string;
-    movePublicId: string;
-    merchantId: string;
-  }) => Promise<void>;
   readonly log: (level: "info" | "warn" | "error", msg: string, fields?: Record<string, unknown>) => void;
 }
 
@@ -388,7 +344,7 @@ export async function handleMeRoutes(
     // charges.amount_minor is the GROSSED amount the customer paid
     // (requested + the customer's 3%), and the merchant's volume is
     // the requested amount — the 3% is the customer's money, never
-    // the merchant's income. On a settled charge akwapay_fee_minor
+    // the merchant's income. On a settled charge kevpay_fee_minor
     // holds the booked customer fee (the pin), so requested =
     // amount − pin. (Charges from the brief 2026-10-15
     // merchant-bears window booked their 2% merchant-side, so
@@ -400,7 +356,7 @@ export async function handleMeRoutes(
         c.currency,
         COUNT(*) FILTER (WHERE c.status::text = 'succeeded')::int AS succeeded_count,
         COUNT(*) FILTER (WHERE c.status::text = 'failed')::int AS failed_count,
-        COALESCE(SUM(c.amount_minor - COALESCE(c.akwapay_fee_minor, 0)) FILTER (WHERE c.status::text = 'succeeded'), 0)::text AS succeeded_minor
+        COALESCE(SUM(c.amount_minor - COALESCE(c.kevpay_fee_minor, 0)) FILTER (WHERE c.status::text = 'succeeded'), 0)::text AS succeeded_minor
       FROM charges c
       WHERE c.merchant_id = ${merchantId}::uuid
         AND c.created_at >= NOW() - (${days}::text || ' days')::interval
@@ -413,14 +369,14 @@ export async function handleMeRoutes(
         i.method,
         c.currency,
         COUNT(*) FILTER (WHERE c.status::text = 'succeeded')::int AS count,
-        COALESCE(SUM(c.amount_minor - COALESCE(c.akwapay_fee_minor, 0)) FILTER (WHERE c.status::text = 'succeeded'), 0)::text AS total_minor
+        COALESCE(SUM(c.amount_minor - COALESCE(c.kevpay_fee_minor, 0)) FILTER (WHERE c.status::text = 'succeeded'), 0)::text AS total_minor
       FROM charges c
       JOIN payment_intents i ON i.id = c.intent_id
       WHERE c.merchant_id = ${merchantId}::uuid
         AND c.created_at >= NOW() - (${days}::text || ' days')::interval
       GROUP BY 1, 2
       HAVING COUNT(*) FILTER (WHERE c.status::text = 'succeeded') > 0
-      ORDER BY COALESCE(SUM(c.amount_minor - COALESCE(c.akwapay_fee_minor, 0)) FILTER (WHERE c.status::text = 'succeeded'), 0) DESC
+      ORDER BY COALESCE(SUM(c.amount_minor - COALESCE(c.kevpay_fee_minor, 0)) FILTER (WHERE c.status::text = 'succeeded'), 0) DESC
     `) as Array<{ method: string; currency: string; count: number; total_minor: string }>;
 
     return send(res, 200, {
@@ -443,7 +399,7 @@ export async function handleMeRoutes(
     const status = url.searchParams.get("status");
 
     const rows = (await deps.sql`
-      SELECT c.public_id, (c.amount_minor - COALESCE(c.akwapay_fee_minor, 0))::text AS amount, c.currency, c.status,
+      SELECT c.public_id, (c.amount_minor - COALESCE(c.kevpay_fee_minor, 0))::text AS amount, c.currency, c.status,
              c.created_at,
              i.reference, i.method, i.network, i.customer_msisdn
       FROM charges c
@@ -499,7 +455,7 @@ export async function handleMeRoutes(
     // never appears added to a merchant-side figure. Same basis as
     // /v1/me/stats and the admin "Made today" hero.
     const rows = (await deps.sql`
-      SELECT c.public_id, (c.amount_minor - COALESCE(c.akwapay_fee_minor, 0))::text AS amount, c.currency, c.status,
+      SELECT c.public_id, (c.amount_minor - COALESCE(c.kevpay_fee_minor, 0))::text AS amount, c.currency, c.status,
              c.settled_provider_key, c.created_at,
              i.reference, i.method, i.network, i.customer_msisdn
       FROM charges c
@@ -586,17 +542,7 @@ export async function handleMeRoutes(
     // will actually be charged — never a global env value.
     const bps = await withdrawalCommissionBpsFor(deps, merchantId!);
     const capMinor = process.env.FEE_WITHDRAWAL_CAP_MINOR ? Number(process.env.FEE_WITHDRAWAL_CAP_MINOR) : null;
-    // The send fee on the rail a disbursement would ride right now
-    // (the active gateway, resolved exactly as at disbursement
-    // creation), so the settlements page can quote the deduction
-    // before the merchant sends. BluPay carries the hard-coded 1.5%
-    // send fee (owner decision, 2026-10-25), same as MojoPay's default.
-    // Yebeck carries no pre-set send fee: the fee Yebeck reports in
-    // its disbursement response is recorded at settlement, never
-    // hard-coded — so sendFeeBpsForProvider returns 0 for it.
-    const sendProviderKey = deps.resolveDisbursementProviderKey
-      ? await deps.resolveDisbursementProviderKey().catch(() => "blupay")
-      : "blupay";
+    const sendProviderKey = "onewallet";
     const sendFeeBps = sendFeeBpsForProvider(sendProviderKey);
     return send(res, 200, {
       withdrawal_fee_bps: bps,
@@ -658,37 +604,11 @@ export async function handleMeRoutes(
   }
 
   /* ---------------- the payout account ----------------
-   * Withdrawals are a flow the merchant drives end to end
-   * (2026-10-14, reshaped 2026-10-15 late evening on the owner's
-   * order): MOVE money from the main balance into the payout
-   * account, then SEND from the payout account to a MoMo number.
-   * The ONE deduction here is the commission at the merchant's
-   * resolved rate, taken at the MOVE and booked to fee revenue in
-   * the move's ledger entry — so what lands in the payout account
-   * is the merchant's to send IN FULL: a disbursement deducts
-   * nothing further, and the only cost after that is the
-   * gateway's own (BluPay's 1%, billed on top at the gateway,
-   * never out of the amount sent). On the Yebeck rail (owner
-   * order, 2026-11-27) a disbursement is created `approved`
-   * with provider_key 'yebeck' at ANY amount and sent instantly —
-   * the ≥ GH₵1,000 approval lock was removed the same day, so no
-   * payout waits on an admin. The destination is verified against
-   * Yebeck FIRST (account-name lookup, ADVISORY-ONLY — it never
-   * refuses); the dispatcher sends it through Yebeck
-   * automatically — no manual payment, no mark-paid. On the older
-   * payouts-capable rails (BluPay/MoJoPay) disbursements are
-   * created `approved` with that rail's provider_key and execute
-   * through the API automatically — the in-request instant
-   * dispatch when the hook is wired, the worker's 60-second
-   * sweep otherwise. The ops endpoints
-   * (packages/api/src/ops.ts) remain for rows the old owner-code
-   * loop created; no new row parks there. ONE exception: when
-   * the active gateway is One Wallet — collections-only for
-   * merchants, its payout endpoint pays only the account-level
-   * destination — a disbursement parks as a MANUAL pending
-   * payout (provider_key 'manual', status 'requested', amount
-   * reserved) for an admin to pay outside kevPay and then
-   * Confirm-paid / Reject. It never dispatches and never 503s. */
+   * MOVE money into the payout account (commission at move),
+   * then SEND: One Wallet payout destination is account-level,
+   * so merchant disbursements park MANUAL pending
+   * (provider_key 'manual', status 'requested', reserved) for
+   * admin Confirm-paid / Reject. Never dispatched, never 503. */
 
   const withdrawalsPaused = async (): Promise<boolean> => {
     try {
@@ -808,30 +728,6 @@ export async function handleMeRoutes(
       netMinor: netMinor.toString(),
     });
 
-    // Real-money backing (owner order, 2026-10-15 late evening):
-    // fund the BluPay payout wallet via the self-funding endpoint,
-    // so the merchant's sends are backed by actual wallet money,
-    // not just ledger entries. The funded amount is the NET that
-    // just landed PLUS BluPay's 1% payout surcharge, rounded up:
-    // BluPay bills amount + 1% to the wallet on every send (the
-    // SURCHARGE column on the wallet statement), so funding the
-    // bare net leaves a send-in-full fractionally short and
-    // parked at INSUFFICIENT_FUNDS — observed live 2026-10-16 on
-    // a GH₵2,027.40 send that needed GH₵2,047.67 in the wallet.
-    // Best-effort and GHS-only (the funding rail is a GHS MoMo
-    // prompt): it fires a prompt to the BluPay account holder and
-    // credits on approval, so it can lag the move — a failure or
-    // lag never fails the move, and sends hold at "sending"
-    // (auto-retrying) until the wallet lands.
-    if (currency === "GHS" && deps.fundPayoutWallet) {
-      try {
-        const fundMinor = (netMinor * 101n + 99n) / 100n;
-        await deps.fundPayoutWallet({ amountMinor: fundMinor, currency, movePublicId: publicId, merchantId: merchantId! });
-      } catch (err) {
-        deps.log("error", "payout wallet funding hook failed", { merchantId, publicId, error: String(err) });
-      }
-    }
-
     return send(res, 201, {
       id: publicId,
       currency,
@@ -863,7 +759,7 @@ export async function handleMeRoutes(
     if (amount <= 0n) {
       return send(res, 400, { error: { code: "invalid_amount", message: "Amount must be a positive integer in minor units (pesewas for GHS)." } });
     }
-    // Disbursement rides BluPay mobile money — GHS MoMo only in this
+    // Disbursement is Ghana mobile money — GHS MoMo only in this
     // flow. (Moves are ledger-internal and support NGN; sending NGN
     // out needs a bank rail this flow does not use.)
     if (currency !== "GHS") {
@@ -886,12 +782,7 @@ export async function handleMeRoutes(
       if (!network) network = last.destination_network;
     }
 
-    // The number is always required; the name is required only
-    // when the rail will not verify it. On Yebeck the lookup below
-    // supplies the verified name, so the merchant may leave it
-    // blank — a typed name is replaced by Yebeck's answer either
-    // way (2026-11-27: the dashboard form demanded a name the
-    // system verifies anyway, and the merchant typed a guess).
+    // Number and account name are required.
     if (!account) {
       return send(res, 400, { error: { code: "destination_required", message: "A destination MoMo number is required." } });
     }
@@ -914,15 +805,8 @@ export async function handleMeRoutes(
     // yet, so without reserving it the same balance could be sent
     // twice while it waits) — once a send is dispatched, its debit
     // is written immediately, so later statuses need no reservation.
-    // The gateway this disbursement will ride: the ACTIVE gateway
-    // at creation (migration 027), stamped on the row as its
-    // recorded provider. Falls back to 'blupay', the historical
-    // stamp, when no resolver is wired.
-    const providerKey = deps.resolveDisbursementProviderKey
-      ? await deps.resolveDisbursementProviderKey().catch(() => "blupay")
-      : "blupay";
 
-    // Max single withdrawal (migration 034, GH₵10,000 default):
+    // Max single withdrawal (GH₵10,000 default):
     // a request above it is refused before any row is created.
     // Fail-soft to the default when the column is unreadable
     // (pre-migration 034) — the adapter enforces its own
@@ -933,7 +817,7 @@ export async function handleMeRoutes(
         SELECT max_withdrawal_minor::text AS max_withdrawal FROM platform_settings LIMIT 1
       `) as Array<{ max_withdrawal: string | null }>;
       if (limitRow?.max_withdrawal != null) maxWithdrawalMinor = BigInt(limitRow.max_withdrawal);
-    } catch { /* pre-migration 034: default stands */ }
+    } catch { /* default stands */ }
     if (amount > maxWithdrawalMinor) {
       return send(res, 400, {
         error: {
@@ -943,96 +827,26 @@ export async function handleMeRoutes(
       });
     }
 
-    // The name is required on rails that do not verify it
-    // (BluPay, MoJoPay): nothing there checks the destination, so
-    // the typed name is all the row has. On Yebeck the lookup
-    // below supplies the verified name.
-    if (!name && providerKey !== "yebeck") {
+    if (!name) {
       return send(res, 400, { error: { code: "destination_required", message: "A destination MoMo number and account name are required." } });
     }
-
-    // Yebeck lookup, ADVISORY-ONLY (owner order, 2026-11-27 —
-    // the payout-side twin of the 4b00f0a collection fix): ask
-    // Yebeck (POST /account-name) for the destination's name and
-    // log the outcome, but NEVER refuse on it. A lookup that
-    // finds no account, answers without a name, or cannot run
-    // leaves the caller-supplied name on the row and the payout
-    // proceeds — the disbursement itself is the final check:
-    // Yebeck validates the recipient at dispatch, so a dead
-    // destination is refused there by the provider, with no money
-    // moving. The VERIFIED name, when one comes back, still
-    // replaces the caller-supplied one on the row. No lookup
-    // wired (Yebeck unregistered) → proceed the same way.
     let destinationName = name;
-    if (providerKey === "yebeck") {
-      if (!deps.lookupAccountName) {
-        deps.log("warn", "yebeck account lookup unavailable — proceeding with the supplied name", { merchantId });
-      } else {
-        let lookup;
-        try {
-          lookup = await deps.lookupAccountName({
-            channel: "mobile_money",
-            msisdn: account,
-            network: network as "MTN" | "TELECEL" | "AIRTELTIGO",
-          });
-        } catch (err) {
-          deps.log("warn", "yebeck account lookup threw — proceeding with the supplied name", { merchantId, error: String(err) });
-        }
-        if (lookup) {
-          if (lookup.ok) {
-            destinationName = lookup.accountName;
-          } else {
-            deps.log("warn", "yebeck account lookup did not verify the destination — proceeding with the supplied name", {
-              merchantId, reason: lookup.reason ?? "unknown", message: lookup.message,
-            });
-          }
-        }
+    if (deps.lookupAccountName) {
+      try {
+        const lookup = await deps.lookupAccountName({
+          channel: "mobile_money", msisdn: account,
+          network: network as "MTN" | "TELECEL" | "AIRTELTIGO",
+        });
+        if (lookup?.ok) destinationName = lookup.accountName;
+      } catch (err) {
+        deps.log("warn", "account lookup threw — proceeding with supplied name", { merchantId, error: String(err) });
       }
     }
 
-    // One Wallet exception (manual merchant payouts): its adapter
-    // declares payouts:false because POST /me/payouts pays only
-    // the account-level configured destination — a merchant
-    // disbursement must NEVER dispatch there (it would pay the
-    // wrong account), and it must not 503/fail either. Instead
-    // the row parks as a MANUAL pending payout
-    // (provider_key 'manual', status 'requested'): the amount is
-    // reserved against the payout account from creation (the
-    // reservation query below counts 'requested'), the
-    // dispatcher never sends manual rows, and an admin pays the
-    // merchant outside kevPay then Confirm-paid (ledger debit)
-    // or Reject (reservation released = refund) in the admin
-    // Withdrawals queue — the FastPay manual pattern.
-    const manualPark = providerKey === "onewallet";
-    // Any OTHER rail that cannot send payouts still fails closed
-    // (503) — no row is created on a rail that cannot pay. The
-    // capability is read per request from the live provider map;
-    // when no capability lookup is wired, today's behaviour
-    // stands (every resolved provider auto-sends) — except
-    // One Wallet, which parks manual either way.
-    const canSend = deps.providerCanSendPayouts
-      ? deps.providerCanSendPayouts(providerKey)
-      : true;
-    if (!canSend && !manualPark) {
-      return send(res, 503, {
-        error: { code: "gateway_unavailable", message: `Withdrawals cannot be sent on the ${providerKey} rail right now. Try again later.` },
-      });
-    }
-    const effectiveProviderKey = manualPark ? "manual" : providerKey;
-
-    // The provider send fee is DEDUCTED FROM the amount (owner
-    // correction, 2026-10-20): on the MojoPay rail the move fee
-    // (MOJOPAY_MOVE_FEE_BPS, default 1.5%) comes out of the send —
-    // this account is debited exactly the amount entered, the
-    // provider sends amount − fee, and the recipient receives
-    // amount − fee. (It briefly rode ON TOP in the 2026-10-19
-    // build; a merchant holding exactly the amount could not send
-    // it, and the owner reversed the model.) On the BluPay rail
-    // the fee is 0 here (its 1% is billed by the wallet, outside
-    // this ledger), so a BluPay send behaves exactly as before.
-    // On the Yebeck rail the fee is 0 here too: the fee Yebeck
-    // reports in its disbursement response is recorded at
-    // settlement, never hard-coded — so nothing is pre-deducted.
+    // Manual park always (see header): never dispatch to the
+    // account-level One Wallet destination.
+    const manualPark = true;
+    const effectiveProviderKey = "manual";
     const sendFeeMinor = providerSendFeeMinor(amount, effectiveProviderKey);
 
     const payoutBalance = await ledgerBalanceMinor("merchant_payout", currency);
@@ -1076,21 +890,7 @@ export async function handleMeRoutes(
     const id = randomUUID();
     const publicId = `po_${randomUUID().replace(/-/g, "").slice(0, 16)}`;
 
-    // Withdrawal tiers (owner order, 2026-11-27 — the ≥ GH₵1,000
-    // approval lock is REMOVED the same day): a gateway
-    // disbursement is created `approved` at ANY amount and sent
-    // at once by the in-request instant dispatch below — no admin
-    // involved, no pending state. The dispatcher debits
-    // merchant_payout (payoutAccountDisbursed) the moment the
-    // gateway accepts, and a failure reverses it in full. If the
-    // hook is not wired, the worker's sweep picks the `approved`
-    // row up within the minute.
-    //
-    // The ONE pending state left is the One Wallet manual park
-    // above: created `requested` + provider_key 'manual', never
-    // dispatched, amount reserved against the payout account
-    // until an admin Confirm-paid (ledger debit then) or Reject
-    // (reservation released, merchant made whole).
+    // Manual pending: requested + 'manual', reserved until admin decides.
     const initialStatus = manualPark ? "requested" : "approved";
     await (manualPark ? deps.sql`
       INSERT INTO payouts (id, public_id, merchant_id, mode, amount_minor, currency, status, source,
@@ -1173,10 +973,7 @@ export async function handleMeRoutes(
       commission_percent: 0,
       platform_fee_minor: 0,
       platform_fee_percent: 0,
-      // The provider send fee deducted from the amount at dispatch
-      // (MojoPay move-fee pass-through; 0 on BluPay and on Yebeck —
-      // Yebeck's fee is recorded at settlement, never pre-deducted),
-      // shown like the other fee fields above.
+      // Provider send fee (0 on One Wallet manual park).
       provider_fee_minor: Number(sendFeeMinor),
       provider: effectiveProviderKey,
       // What lands with the recipient: the entered amount less the
@@ -1375,9 +1172,9 @@ async function withdrawalCommissionBpsFor(deps: MeDeps, merchantId: string): Pro
   let requestedBps: number | null = null;
   try {
     const [m] = (await deps.sql`
-      SELECT fee_akwapay_bps_override FROM merchants WHERE id = ${merchantId}::uuid
-    `) as Array<{ fee_akwapay_bps_override: number | null }>;
-    overrideBps = m?.fee_akwapay_bps_override ?? null;
+      SELECT fee_kevpay_bps_override FROM merchants WHERE id = ${merchantId}::uuid
+    `) as Array<{ fee_kevpay_bps_override: number | null }>;
+    overrideBps = m?.fee_kevpay_bps_override ?? null;
   } catch { /* merchants row unreadable — fall through with no override */ }
   try {
     const [a] = (await deps.sql`

@@ -28,7 +28,7 @@
  * PayoutRepo over an in-memory sql fake, so the SQL itself is
  * exercised too.
  *
- * Yebeck takes no reference or idempotency key on a disbursement
+ * The provider takes no reference or idempotency key on a disbursement
  * (see the adapter header: the POST body carries amount +
  * narration + recipient only), so none of this relies on the
  * gateway deduping for us — the claim + re-query-first are the
@@ -242,7 +242,7 @@ function fakePayouts() {
         bankCode: null,
         network: 'MTN',
       },
-      providerKey: null,
+      providerKey: 'mock',
       status: r.status,
       providerRef: r.providerRef,
       providerFeeMinor: null,
@@ -275,7 +275,7 @@ function stubProvider(behavior: {
 }) {
   const calls = { initiate: [] as Array<{ amount: { amount: bigint } }>, query: [] as string[] };
   const provider = {
-    key: 'yebeck',
+    key: 'mock',
     version: 'v1',
     capabilities: { payouts: true },
     async initiatePayout(req: { amount: { amount: bigint } }) {
@@ -309,9 +309,9 @@ function dispatcher(
   return new PayoutDispatcher({
     payouts: payouts as PayoutRepoType,
     ledger: ledger as never,
-    providers: new Map([['yebeck', provider]]),
+    providers: new Map([['mock', provider]]),
     mode: 'all',
-    defaultProviderKey: 'yebeck',
+    defaultProviderKey: 'mock',
     log: () => {},
     dispatchIntervalMs: 0,
     sleep: async () => {},
@@ -336,7 +336,7 @@ function payout(over: Partial<DispatchablePayout> = {}): DispatchablePayout {
       bankCode: null,
       network: 'MTN',
     },
-    providerKey: null,
+    providerKey: 'mock',
     status: 'approved',
     providerRef: null,
     providerFeeMinor: null,
@@ -367,9 +367,9 @@ test('two dispatchers racing the same payout send once', async () => {
   assert.equal(ledger.entries.length, 1, 'one payout_initiated entry');
   assert.equal(ledger.entries[0]?.idempotencyKey, 'payout_initiated:po_test1');
   // The provider was told to send exactly the pinned net (less the
-  // rail's send fee, zero on Yebeck) — never the gross, never more.
+  // rail's send fee, zero on this rail) — never the gross, never more.
   const sent = calls.initiate[0]?.amount.amount;
-  assert.equal(sent, 9_500n - providerSendFeeMinor(9_500n, 'yebeck'));
+  assert.equal(sent, 9_500n - providerSendFeeMinor(9_500n, 'mock'));
   // One winner, one skip — and the row is processing with the ref.
   const kinds = [o1.kind, o2.kind].sort();
   assert.deepEqual(kinds, ['sent', 'skipped']);
@@ -420,7 +420,7 @@ test('a timed-out dispatch is never re-sent — the retry is refused and the row
   const ledger = fakeLedger();
   const { provider, calls } = stubProvider({
     // The gateway times out: we do not know whether the money moved.
-    initiate: () => err('AMBIGUOUS', 'yebeck.payout timed out'),
+    initiate: () => err('AMBIGUOUS', 'provider payout timed out'),
   });
   const d = dispatcher(h.repo, ledger, provider);
 

@@ -1,7 +1,7 @@
 /**
  * Combined service tests (owner order 2026-12-29): ONE process, ONE
  * port serving API + webhook ingress, worker in-process — like
- * PrimeMarket/FastPay. These boot the real gateway handler with the
+ * the other kevPay services. These boot the real gateway handler with the
  * real ingress handler (fake queue) and a stub API handler, and
  * prove routing, health/readiness honesty, hardening, and that
  * provider webhooks are rate-limit-exempt but signature-gated.
@@ -44,7 +44,7 @@ async function withGateway(
   const ingress = createIngressHandler({
     port: 0,
     queue,
-    callbackTokens: { yebeck: TOKEN },
+    callbackTokens: { mock: TOKEN },
     callbackVerifiers: { onewallet: createOneWalletWebhookVerifier() },
     log: () => {},
   });
@@ -57,7 +57,7 @@ async function withGateway(
     ingressHandler: ingress.handler,
     ingressStats: () => ingress.stats,
     readiness: async () => opts.readiness ?? {
-      db: 'ok', redis: 'ok', worker: 'on', migration: 'ok', ingressProviders: ['yebeck', 'onewallet'],
+      db: 'ok', redis: 'ok', worker: 'on', migration: 'ok', ingressProviders: ['onewallet'],
     },
     rateLimitPerMinute: opts.rateLimitPerMinute,
     authRateLimitPerMinute: opts.authRateLimitPerMinute,
@@ -97,14 +97,14 @@ test('one port: /health, API route, webhook route and 404 all answer', async () 
     assert.equal(unknown.status, 404);
 
     // Token-gated provider callback reaches ingress and queues.
-    const cb = await fetch(`${base}/provider/yebeck/callback/${TOKEN}`, {
+    const cb = await fetch(`${base}/provider/mock/callback/${TOKEN}`, {
       method: 'POST', body: '{"reference":"r1"}', headers: { 'content-type': 'application/json' },
     });
     assert.equal(cb.status, 200);
     assert.equal(calls.length, 1);
 
     // Wrong token: 404, nothing queued.
-    const bad = await fetch(`${base}/provider/yebeck/callback/wrong`, { method: 'POST', body: '{}' });
+    const bad = await fetch(`${base}/provider/mock/callback/wrong`, { method: 'POST', body: '{}' });
     assert.equal(bad.status, 404);
     assert.equal(calls.length, 1);
   });
@@ -157,7 +157,7 @@ test('rate limit: API throttled, provider webhooks and health exempt', async () 
     assert.equal((await fetch(`${base}/v1/account`)).status, 429);
     // Webhooks never throttled (a retry storm must not lose payments).
     for (let i = 0; i < 5; i++) {
-      const cb = await fetch(`${base}/provider/yebeck/callback/${TOKEN}`, { method: 'POST', body: `{"i":${i}}` });
+      const cb = await fetch(`${base}/provider/mock/callback/${TOKEN}`, { method: 'POST', body: `{"i":${i}}` });
       assert.equal(cb.status, 200);
     }
     assert.equal((await fetch(`${base}/health`)).status, 200);
@@ -191,7 +191,7 @@ test('/stats is token-gated on the combined port', async () => {
 });
 
 test('maskPath never logs a callback token; publicBaseUrl prefers explicit env', () => {
-  assert.equal(maskPath(`/provider/yebeck/callback/${TOKEN}`), '/provider/yebeck/callback/***');
+  assert.equal(maskPath(`/provider/mock/callback/${TOKEN}`), '/provider/mock/callback/***');
   assert.equal(publicBaseUrl(3000, { PUBLIC_CALLBACK_BASE_URL: 'https://api.example.com/' }), 'https://api.example.com');
   assert.equal(publicBaseUrl(3000, { RAILWAY_PUBLIC_DOMAIN: 'kevpay.up.railway.app' }), 'https://kevpay.up.railway.app');
   assert.equal(publicBaseUrl(3000, {}), 'http://localhost:3000');

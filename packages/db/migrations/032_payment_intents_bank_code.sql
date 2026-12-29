@@ -6,15 +6,13 @@
 -- bank-transfer/ussd collection — but no migration ever added the
 -- column. Migration 009's bank_code belongs to settlement_accounts,
 -- a different table. The result: EVERY intent creation against a
--- database built from migrations 001–031 failed with
+-- database built from the earlier migrations failed with
 -- `column "bank_code" of relation "payment_intents" does not exist`
 -- (500 internal_error). The unit suite never caught it because every
 -- test stubs the repo and no test executes real SQL.
 --
--- Found by the Payteller-deferral state trace
--- (tests/payteller-deferral-state-trace.test.ts), which runs the real
--- repo against a real Postgres. The deferral fix itself is unrelated;
--- this column was missing at HEAD before it.
+-- Found by a deferral state trace running the real repo against a
+-- real Postgres.
 --
 -- Nullable, no backfill: only NGN ussd intents carry a bank code, and
 -- no intent created before this migration could have stored one.

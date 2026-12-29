@@ -16,7 +16,7 @@ import { NetworkLogo } from "@/components/dashboard/NetworkLogo";
  *     goes straight to the phone; there is no hosted page and no
  *     redirect anywhere in this flow.
  *   - Visa, Mastercard — NOT taken on the checkout page (the card
- *     method was removed with the Yebeck rebuild, 2026-11-27).
+ *     method is not offered — collections are direct MoMo prompt only).
  *     They are "Coming soon" and never selectable.
  *   - PayPal, Apple Pay, Google Pay — NOT wired into the
  *     backend. They are "Coming soon" and never selectable.
@@ -141,8 +141,8 @@ function Badge({ method, compact }: { method: Method; compact: boolean }) {
 
 /**
  * cardLive: whether this checkout can actually take cards today.
- * False everywhere now — cards were removed from checkout with
- * the Yebeck rebuild (2026-11-27) and there is no hosted checkout
+ * False everywhere now — cards are not taken on checkout
+ * (direct MoMo prompt only) and there is no hosted checkout
  * to take them through. Default is false so no surface ever
  * labels Visa/Mastercard "Live" by accident; they show the
  * honest "Coming soon" tag and are never selectable (plain

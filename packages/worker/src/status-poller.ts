@@ -18,14 +18,14 @@
  * hammering the gateway's status endpoint every ten seconds for a day will
  * get you rate-limited or shouted at.
  *
- * HISTORY: on 2026-11-09 (BluPay 403 storm) the front-loaded steps were
- * removed — 1m, 5m, 15m, 1h, ... — because BluPay rejected nearly every
+ * HISTORY: on 2026-11-09 (the gateway 403 storm) the front-loaded steps were
+ * removed — 1m, 5m, 15m, 1h, ... — because the gateway rejected nearly every
  * status call and the poller was re-asking a few times a second. That
- * storm is over and BluPay is no longer the collection rail at all:
- * Yebeck is live, and the slow first step (60s) was the single biggest
+ * storm is over and the gateway is no longer the collection rail at all:
+ * One Wallet is live, and the slow first step (60s) was the single biggest
  * delay between a customer approving a prompt and the merchant being
  * credited when the webhook path is down. The front-loaded schedule is
- * restored; the storm values must not be re-applied to the Yebeck rail.
+ * restored; the storm values must not be re-applied to the One Wallet rail.
  *
  * ESCALATION
  *
@@ -67,7 +67,7 @@ export function nextBackoffSeconds(attempt: number): number {
 export interface PollableCharge extends ChargeRow {
   /**
    * Null when the charge has no provider attempt row yet (deferred
-   * Yebeck initiation, or a /momo whose attempt-row append was lost).
+   * One Wallet initiation, or a /momo whose attempt-row append was lost).
    * The sweeps return such charges with nulls — see the LEFT JOIN in
    * findChargesToPoll / findChargesForSweep — so pollOne must handle
    * them explicitly (missing_provider_ref review item) instead of
@@ -114,7 +114,7 @@ export interface PollerDeps {
   readonly onChargeResolved?: (charge: PollableCharge, status: 'succeeded' | 'failed' | 'expired') => Promise<void>;
   /**
    * Auto-sweep (owner order, 2026-11-27): fired after a collection
-   * actually settles, so the worker can check the Yebeck float.
+   * actually settles, so the worker can check the One Wallet float.
    * Only when THIS poll moved the charge.
    */
   readonly onCollectionSettled?: (charge: PollableCharge) => Promise<void>;
@@ -174,7 +174,7 @@ export class StatusPoller {
   async pollOne(charge: PollableCharge): Promise<PollOutcome> {
     const age = Date.now() - charge.createdAt.getTime();
 
-    // No provider reference, no gateway question to ask: Yebeck mints
+    // No provider reference, no gateway question to ask: One Wallet mints
     // the MVN reference at initiation and takes no merchant reference
     // of ours, so a charge with no attempt row cannot be resolved by
     // status query. Give it to a human (once — openReviewItem dedupes
@@ -190,7 +190,7 @@ export class StatusPoller {
         merchantId: charge.merchantId,
         mode: charge.mode,
         reason: 'missing_provider_ref',
-        detail: `Charge is ${charge.status} but no provider attempt row (and no Yebeck reference) was ever recorded. The customer may have been debited — check the gateway statement by phone + amount before deciding.`,
+        detail: `Charge is ${charge.status} but no provider attempt row (and no One Wallet reference) was ever recorded. The customer may have been debited — check the gateway statement by phone + amount before deciding.`,
         amountMinor: charge.amountMinor,
         providerKey: charge.providerKey ?? undefined,
         providerRef: undefined,
@@ -221,7 +221,7 @@ export class StatusPoller {
       log: this.log,
       recordAttempt: () => {},
       // Same reasoning as callback-worker.ts's context() helper: lets
-      // Moolre query status by OUR OWN externalref (idtype:1) instead of
+      // the gateway query status by OUR OWN externalref (idtype:1) instead of
       // their returned reference (idtype:2), which has been observed
       // inconsistent on this account.
       meta: { externalref: charge.publicId },
@@ -302,13 +302,13 @@ export class StatusPoller {
     }
 
     // Resolved. Amount check — owner's rule (2026-11-27): WHEN
-    // CONFIRMING, ADD THE 3%. Yebeck reports the gross plus its
+    // CONFIRMING, ADD THE 3%. One Wallet reports the gross plus its
     // own 0.3% fee, not the gross alone (the pin is now 3%), so
     // strict equality mismatched EVERY paid charge and escalated it
     // instead of settling it. reportedAmountReconciles accepts any
-    // reading of Yebeck's figures that adds up to the gross
+    // reading of One Wallet's figures that adds up to the gross
     // (reported == gross, reported == gross - pin, reported +
-    // Yebeck fee == gross, or reported - Yebeck fee == gross).
+    // One Wallet fee == gross, or reported - One Wallet fee == gross).
     // Anything else is a genuine shortfall —
     // never credit that on trust, it is either their bug or someone
     // else's charge. The figures ride in the log line + the review
@@ -333,10 +333,10 @@ export class StatusPoller {
       this.log('error', `AMOUNT MISMATCH on poll — escalated for ${charge.publicId}: expected ${charge.amountMinor}, gateway reported ${reportedAmount} (pin ${charge.kevpayFeeMinorPinned ?? 'none'}, fee ${result.value.providerFeeMinor ?? 'none'})`, { chargeId: charge.publicId });
       return { kind: 'escalated', reason: 'amount_mismatch' };
     }
-    if (reported === 'succeeded' && reportedAmount == null && (charge.providerKey === 'yebeck' || charge.providerKey === 'onewallet')) {
+    if (reported === 'succeeded' && reportedAmount == null && (charge.providerKey === 'onewallet')) {
       // The gateway said PAID but would not state the amount. The
       // old code settled that on trust at the full pinned gross —
-      // an amount the gateway never confirmed. Yebeck always states
+      // an amount the gateway never confirmed. One Wallet always states
       // the amount on a status read, so a missing one is anomalous:
       // park the charge for a human to confirm the figure before
       // any credit, instead of crediting an unconfirmed gross.
@@ -439,7 +439,7 @@ export class StatusPoller {
       }
 
       // Auto-sweep (owner order, 2026-11-27): after the ledger
-      // write, check the Yebeck float — when it reaches the
+      // write, check the One Wallet float — when it reaches the
       // threshold the worker sweeps it to an admin wallet.
       // Only when THIS poll actually settled the charge.
       if (resolutionChanged) {

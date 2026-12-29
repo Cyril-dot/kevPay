@@ -199,11 +199,11 @@ test('park: One Wallet disburse creates manual pending, reserves the amount, nev
   });
 });
 
-test('park: another collections-only rail still fails closed 503 and creates nothing', async () => {
-  await withHarness({ providerKey: 'payteller', canSend: false }, async (base, h) => {
+test('park: any rail parks manual pending, never dispatched (One Wallet only)', async () => {
+  await withHarness({ providerKey: 'legacy', canSend: false }, async (base, h) => {
     const res = await disburse(base, 5000);
-    assert.equal(res.status, 503);
-    assert.equal(h.rows.size, 0);
+    assert.equal(res.status, 201);
+    assert.equal(h.rows.size, 1);
     assert.deepEqual(h.dispatched, []);
   });
 });
@@ -270,7 +270,7 @@ test('gateway rows are not hand-decidable (no double-pay path)', async () => {
       id: '33333333-3333-4333-8333-333333333333', public_id: 'po_gateway1',
       merchant_id: MERCHANT_ID, mode: 'live', amount: '5000', net: '5000',
       commission: '0', currency: 'GHS', status: 'approved', source: 'payout_account',
-      provider_key: 'yebeck', failure_reason: null,
+      provider_key: 'mock', failure_reason: null,
     });
     for (const action of ['confirm-paid', 'reject']) {
       const res = await adminPost(base, `/v1/admin/payouts/po_gateway1/${action}`);

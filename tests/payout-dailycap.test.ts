@@ -1,7 +1,7 @@
 /**
  * Daily dispatch cap (owner order, 2026-10-30).
  *
- * BluPay rate-limited the platform merchant at 1000 transactions a
+ * The provider rate-limited the platform merchant at 1000 transactions a
  * day; on 2026-10-30 over 700 transactions failed against fewer than
  * 300 successes — the day's quota was fully consumed, and every
  * retry of a failed transaction burns budget a fresh transaction
@@ -24,7 +24,7 @@
  *     the cap simply does not apply.
  *   - The count is distinct payouts attempted today, not raw
  *     provider requests (see countDispatchedSince) — a soft guard,
- *     not an exact meter. The BluPay limit raise is still the real
+ *     not an exact meter. The provider limit raise is still the real
  *     fix for volume above the quota.
  */
 import { test } from 'node:test';
@@ -51,7 +51,7 @@ function payoutHarness(opts: {
   const failedAttempts: string[] = [];
   let call = 0;
   const provider = {
-    key: 'blupay',
+    key: 'mock',
     capabilities: { collections: true, payouts: true },
     async initiatePayout(req: { payoutId: string }) {
       attempted.push(req.payoutId);
@@ -60,7 +60,7 @@ function payoutHarness(opts: {
       return result;
     },
     async queryPayoutStatus() {
-      return { ok: true, value: { status: 'succeeded', providerRef: 'BLUPAY_REF' } };
+      return { ok: true, value: { status: 'succeeded', providerRef: 'MOCK_REF' } };
     },
   };
   const base = {
@@ -71,7 +71,7 @@ function payoutHarness(opts: {
     currency: 'GHS',
     source: 'payout_account' as const,
     destination: { kind: 'mobile_money' as const, accountNumber: '0244000000', accountName: 'Ama', bankCode: null, network: 'MTN' },
-    providerKey: 'blupay',
+    providerKey: 'mock',
     providerFeeMinor: null,
   };
   const due = opts.due.map((p, i) => ({
@@ -103,9 +103,9 @@ function payoutHarness(opts: {
   const dispatcher = new PayoutDispatcher({
     payouts: payouts as never,
     ledger: ledger as never,
-    providers: new Map([['blupay', provider as never]]),
+    providers: new Map([['mock', provider as never]]),
     mode: opts.mode ?? 'live',
-    defaultProviderKey: 'blupay',
+    defaultProviderKey: 'mock',
     ...(opts.dailyDispatchCap !== undefined ? { dailyDispatchCap: opts.dailyDispatchCap } : {}),
     dispatchIntervalMs: opts.dispatchIntervalMs ?? 10,
     sleep: async () => {},
@@ -114,7 +114,7 @@ function payoutHarness(opts: {
   return { dispatcher, attempted, failedAttempts, due };
 }
 
-const okResult: ProviderResult = { ok: true, value: { providerRef: 'BLUPAY_REF', status: 'processing' } };
+const okResult: ProviderResult = { ok: true, value: { providerRef: 'MOCK_REF', status: 'processing' } };
 
 test('dispatcher: at the cap, dispatchOne skips without calling the provider', async () => {
   const h = payoutHarness({

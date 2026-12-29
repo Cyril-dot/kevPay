@@ -1,9 +1,9 @@
 /**
  * Owner's 2% rule (2026-11-27): WHEN CONFIRMING, ADD THE 2%.
- * Yebeck reports the requested amount (gross minus the 2% pin), not
+ * the provider reports the requested amount (gross minus the 2% pin), not
  * the gross the charge stores — so the confirmation must reconcile
- * Yebeck's reported figure against the gross under any of the
- * readings Yebeck uses, and must still escalate a figure that
+ * the provider's reported figure against the gross under any of the
+ * readings the provider uses, and must still escalate a figure that
  * reconciles to nothing. No DB needed: reportedAmountReconciles is
  * a pure function.
  */
@@ -28,7 +28,7 @@ test('reported == requested reconciles — the owner rule: reported + 2% == gros
   assert.equal(reportedAmountReconciles(REQUESTED, GROSS, PIN, null), 'requested');
 });
 
-test('reported + Yebeck fee == gross reconciles (Yebeck reports net of its own fee)', () => {
+test('reported + the provider fee == gross reconciles (the provider reports net of its own fee)', () => {
   assert.equal(reportedAmountReconciles(50_000n, GROSS, PIN, 2_020n), 'net-plus-fee');
 });
 
@@ -38,9 +38,9 @@ test('a figure that reconciles to nothing does NOT reconcile', () => {
   assert.equal(reportedAmountReconciles(52_021n, GROSS, PIN, null), null);
 });
 
-test('reported - Yebeck fee == gross reconciles (Yebeck reports gross + its 0.3% fee) — live log 15:10:35', () => {
+test('reported - the provider fee == gross reconciles (the provider reports gross + its 0.3% fee) — live log 15:10:35', () => {
   // chg_139fec90cbf0433a: requested GH₵500, pin GH₵10, gross GH₵510;
-  // Yebeck reported GH₵511.53 with fee GH₵1.53 (0.3% of gross).
+  // the provider reported GH₵511.53 with fee GH₵1.53 (0.3% of gross).
   assert.equal(reportedAmountReconciles(51_153n, 51_000n, 1_000n, 153n), 'gross-plus-fee');
   // chg_b182806f3e504469: gross GH₵816, reported GH₵818.45, fee GH₵2.45.
   assert.equal(reportedAmountReconciles(81_845n, 81_600n, 1_600n, 245n), 'gross-plus-fee');

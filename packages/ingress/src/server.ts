@@ -297,20 +297,8 @@ function readBody(req: IncomingMessage, limit: number): Promise<string> {
 
 /** Only the headers a signature check might need. Everything else is noise or PII. */
 function pickHeaders(req: IncomingMessage): Record<string, string> {
-  // Flutterwave v4 signs webhooks with HMAC-SHA256 over the raw body, sent
-  // as `flutterwave-signature` (base64) — NOT the plain-text `verif-hash`
-  // echo that v3 used. Confirmed from a live production callback
-  // (2026-08-24): the header set contained flutterwave-signature and no
-  // verif-hash at all. Keep both names forwarded so the API-side verifier
-  // can support v3 and v4 gateways without the ingress needing to know
-  // which version is active.
-  // MojoPay signs webhooks with HMAC-SHA256 over "t.body", sent as
-  // `mojopay-signature` (t=<unix>,v1=<hex>) — the adapter's
-  // verifyCallback needs the header intact, so it is kept here.
-  // One Wallet signs with Ed25519: x-onewallet-timestamp /
-  // x-onewallet-event-id / x-onewallet-signature (kid=,v1=) —
-  // the worker's verifyCallback needs all three intact.
-  const keep = ['content-type', 'verif-hash', 'flutterwave-signature', 'x-paystack-signature', 'mojopay-signature', 'x-onewallet-timestamp', 'x-onewallet-event-id', 'x-onewallet-signature', 'user-agent', 'x-request-id'];
+  // One Wallet Ed25519 headers only.
+  const keep = ['content-type', 'x-onewallet-timestamp', 'x-onewallet-event-id', 'x-onewallet-signature', 'user-agent', 'x-request-id'];
   const out: Record<string, string> = {};
   for (const k of keep) {
     const v = req.headers[k];
@@ -352,14 +340,6 @@ function defaultLog(level: 'info' | 'warn' | 'error', msg: string, fields?: Reco
 
 export function callbackTokensFromEnv(env: NodeJS.ProcessEnv = process.env): Record<string, string> {
   const tokens: Record<string, string> = {};
-  if (env.NALOPAY_CALLBACK_TOKEN) tokens.nalo = env.NALOPAY_CALLBACK_TOKEN;
-  if (env.EXPRESSPAY_CALLBACK_TOKEN) tokens.expresspay = env.EXPRESSPAY_CALLBACK_TOKEN;
-  if (env.FLUTTERWAVE_CALLBACK_TOKEN) tokens.flutterwave = env.FLUTTERWAVE_CALLBACK_TOKEN;
-  if (env.BLUPAY_CALLBACK_TOKEN) tokens.blupay = env.BLUPAY_CALLBACK_TOKEN;
-  if (env.MOJOPAY_CALLBACK_TOKEN) tokens.mojopay = env.MOJOPAY_CALLBACK_TOKEN;
-  if (env.RUSHPAY_CALLBACK_TOKEN) tokens.rushpay = env.RUSHPAY_CALLBACK_TOKEN;
-  if (env.MOOLRE_CALLBACK_TOKEN) tokens.moolre = env.MOOLRE_CALLBACK_TOKEN;
-  if (env.YEBECK_CALLBACK_TOKEN) tokens.yebeck = env.YEBECK_CALLBACK_TOKEN;
 
   // The mock gateway, for local end-to-end work before real credentials exist.
   //

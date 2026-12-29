@@ -207,7 +207,7 @@ test('a callback for an unknown reference becomes a reconciliation exception', a
 test('an unconfigured provider fails without retrying forever', async () => {
   const { w } = worker(charge());
   const j = job(OK_BODY);
-  const out = await w.processOne({ ...j, payload: { ...j.payload, providerKey: 'paystack' } });
+  const out = await w.processOne({ ...j, payload: { ...j.payload, providerKey: 'unknown-gateway' } });
 
   assert.equal(out.kind, 'failed');
   // Retrying eight times changes nothing; go straight to the dead-letter.

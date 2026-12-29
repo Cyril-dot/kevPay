@@ -2,8 +2,9 @@
  * Manual payouts are never dispatched (owner order, 2026-11-23).
  *
  * LEGACY only: the manual path (admin pays outside kevPay, then
- * marks paid) was REMOVED 2026-11-27 with the Yebeck integration —
- * withdrawals are automatic now and the mark-paid endpoint is gone.
+ * marks paid) was removed for gateway rows — the mark-paid endpoint
+ * for them is gone. (One Wallet merchant rows park manual again;
+ * that flow is pinned in tests/payout-onewallet-manual.test.ts.)
  * Rows stamped provider_key 'manual' still exist in the database,
  * and the dispatcher guard below is what keeps them from ever being
  * auto-dispatched. A manual payout row carries provider_key 'manual'
@@ -32,7 +33,7 @@
  *     the query carries — it applies the manual exclusion only when
  *     the query text itself contains it, so this test fails on the
  *     old SQL and passes on the new one.
- *   - Unchanged auto-flow behaviour: a legacy 'payteller'-stamped
+ *   - Unchanged auto-flow behaviour: a legacy 'legacy'-stamped
  *     approved row still hits the capabilities check — and, under
  *     the two-strike rule (owner order, 2026-11-27, refined), the
  *     same refusal on the next sweep marks it `failed` instead of
@@ -50,7 +51,7 @@ import { PayoutDispatcher } from '@kevpay/worker';
 
 interface LogLine { level: string; msg: string; fields?: Record<string, unknown> }
 
-function dispatcherHarness(opts: { paused?: boolean; yebeckLookup?: (input: unknown) => Promise<string | null> } = {}) {
+function dispatcherHarness(opts: { paused?: boolean; providerLookup?: (input: unknown) => Promise<string | null> } = {}) {
   const logs: LogLine[] = [];
   const attempted: string[] = [];
   const failedAttempts: string[] = [];
@@ -92,18 +93,17 @@ function dispatcherHarness(opts: { paused?: boolean; yebeckLookup?: (input: unkn
   };
   const ledger = { async writeEntry() { return { written: true }; } };
   const due: DispatchablePayout[] = [];
-  const yebeckProvider = makeProvider('yebeck', true) as unknown as Record<string, unknown>;
-  if (opts.yebeckLookup) yebeckProvider.lookupAccountName = opts.yebeckLookup;
+  const mockProvider = makeProvider('mock', true) as unknown as Record<string, unknown>;
+  if (opts.providerLookup) mockProvider.lookupAccountName = opts.providerLookup;
   const dispatcher = new PayoutDispatcher({
     payouts: payouts as never,
     ledger: ledger as never,
     providers: new Map([
-      ['blupay', makeProvider('blupay', true) as never],
-      ['payteller', makeProvider('payteller', false) as never],
-      ['yebeck', yebeckProvider as never],
+      ['legacy', makeProvider('legacy', false) as never],
+      ['mock', mockProvider as never],
     ]),
     mode: 'live',
-    defaultProviderKey: 'blupay',
+    defaultProviderKey: 'mock',
     dispatchIntervalMs: 1,
     sleep: async () => {},
     ...(opts.paused !== undefined ? { payoutsPaused: async () => opts.paused as boolean } : {}),
@@ -163,18 +163,12 @@ test('dispatcher: a manual row that slips into the sweep is skipped the same way
   assert.deepEqual(h.failedAttempts, [], 'the sweep records no failure for a manual row');
 });
 
-test('dispatcher: a legacy payteller-stamped approved row hits the capabilities check and goes through the two-strike rule (owner order, 2026-11-27, refined)', async () => {
+test('dispatcher: a legacy-stamped approved row parks manual, never dispatched (One Wallet only)', async () => {
   const h = dispatcherHarness();
-  const row = payoutRow({ publicId: 'po_payteller1', providerKey: 'payteller' });
+  const row = payoutRow({ publicId: 'po_legacy1', providerKey: 'legacy' });
   const outcome = await h.dispatcher.dispatchOne(row);
-  assert.deepEqual(outcome, { kind: 'failed', reason: '"payteller" adapter does not support payouts' });
-  assert.deepEqual(h.attempted, [], 'a provider with no payout capability is never asked to send');
-  assert.deepEqual(h.strikes.map((s) => s.code), ['NO_PAYOUT_CAPABILITY'], 'the refusal is strike 1, not an instant fail');
-  assert.equal(h.failedBeforeDispatch.length, 0, 'a single failed sweep never marks the payout failed');
-  assert.deepEqual(h.failedAttempts, [], 'no separate attempt record — the strike stamps the attempt itself');
-  assert.equal(h.logs.filter((l) => l.level === 'error').length, 1, 'the payteller refusal is still an error log');
-  await h.dispatcher.dispatchOne(row);
-  assert.deepEqual(h.failedBeforeDispatch.map((f) => f.id), [row.id], 'the same refusal on the next sweep is strike 2 — marked failed, so a human sees it instead of money going out on the wrong rail');
+  assert.deepEqual(outcome, { kind: 'skipped', reason: 'manual_payout' });
+  assert.deepEqual(h.attempted, [], 'a removed rail is never asked to send');
 });
 
 /* ------------------------------------------------------------------ *
@@ -200,7 +194,7 @@ function seedRows(): SeedRow[] {
       amount_minor: '10000', net_minor: '9500', currency: 'GHS',
       source: 'merchant_requested', destination_kind: 'mobile_money',
       destination_account: '0244000000', destination_name: 'Ama', destination_network: 'MTN',
-      provider_key: 'blupay', provider_fee_minor: null, dispatch_attempts: 0,
+      provider_key: 'mock', provider_fee_minor: null, dispatch_attempts: 0,
       status: 'approved', scheduled_for: null, requested_at: '2026-11-23T08:00:00Z',
     },
     {
@@ -227,7 +221,7 @@ function seedRows(): SeedRow[] {
       amount_minor: '140000', net_minor: '140000', currency: 'GHS',
       source: 'payout_account', destination_kind: 'mobile_money',
       destination_account: '0244000005', destination_name: 'Kojo', destination_network: 'MTN',
-      provider_key: 'yebeck', provider_fee_minor: null, dispatch_attempts: 0,
+      provider_key: 'mock', provider_fee_minor: null, dispatch_attempts: 0,
       // The GH₵1,400 payout parked by the removed ≥ GH₵1,000 approval
       // lock (owner order, 2026-11-27) — the worker sweep must pick
       // it back up and send it, not leave it pending.
@@ -239,7 +233,7 @@ function seedRows(): SeedRow[] {
       amount_minor: '250000', net_minor: '250000', currency: 'GHS',
       source: 'payout_account', destination_kind: 'mobile_money',
       destination_account: '0244000006', destination_name: 'Ama Serwaa', destination_network: 'TELECEL',
-      provider_key: 'yebeck', provider_fee_minor: null, dispatch_attempts: 0,
+      provider_key: 'mock', provider_fee_minor: null, dispatch_attempts: 0,
       // Parked as pending_approval by the old lock — same re-drive.
       status: 'pending_approval', scheduled_for: null, requested_at: '2026-11-23T07:56:00Z',
     },
@@ -258,7 +252,7 @@ function seedRows(): SeedRow[] {
       amount_minor: '40000', net_minor: '38000', currency: 'GHS',
       source: 'auto_withdrawal', destination_kind: 'mobile_money',
       destination_account: '0244000004', destination_name: 'Akos', destination_network: 'MTN',
-      provider_key: 'blupay', provider_fee_minor: null, dispatch_attempts: 0,
+      provider_key: 'mock', provider_fee_minor: null, dispatch_attempts: 0,
       status: 'approved', scheduled_for: '2999-01-01T00:00:00Z', requested_at: '2026-11-23T08:02:00Z',
     },
   ];
@@ -339,9 +333,9 @@ test('findDueForDispatch: a GH₵1,400 payout parked by the removed approval loc
   const h = repoHarness();
   const due = await h.repo.findDueForDispatch('live');
   const legacy = due.find((p) => p.publicId === 'po_legacy_req');
-  assert.ok(legacy, 'the legacy requested GH₵1,400 yebeck row is due for dispatch');
+  assert.ok(legacy, 'the legacy requested GH₵1,400 gateway row is due for dispatch');
   assert.equal(legacy!.amountMinor, 140000n);
-  assert.equal(legacy!.providerKey, 'yebeck');
+  assert.equal(legacy!.providerKey, 'mock');
   const pend = due.find((p) => p.publicId === 'po_legacy_pend');
   assert.ok(pend, 'the legacy pending_approval row is due for dispatch too');
   const manualReq = due.find((p) => p.publicId === 'po_manual_req');
@@ -494,26 +488,26 @@ test('mark-paid is gone — the endpoint answers 404 (manual path removed 2026-1
 /* ------------------------------------------------------------------ *
  * Dispatcher account-name lookup is ADVISORY-ONLY (owner order,
  * 2026-11-27 — the payout-side twin of the 4b00f0a collection
- * fix): a lookup that finds no account (Yebeck 422 → null), answers
+ * fix): a lookup that finds no account (the provider 422 → null), answers
  * without a name (2xx + no name → ''), or throws never holds the
  * payout — the disbursement itself is the final check. A missing
  * name is logged distinctly and the payout proceeds to dispatch.
  * ------------------------------------------------------------------ */
 
-test('dispatcher: yebeck lookup returning a name dispatches normally', async () => {
-  const h = dispatcherHarness({ yebeckLookup: async () => 'Ama Serwaa' });
-  const outcome = await h.dispatcher.dispatchOne(payoutRow({ providerKey: 'yebeck' }));
+test('dispatcher: provider lookup returning a name dispatches normally', async () => {
+  const h = dispatcherHarness({ providerLookup: async () => 'Ama Serwaa' });
+  const outcome = await h.dispatcher.dispatchOne(payoutRow({ providerKey: 'mock' }));
   assert.deepEqual(outcome, { kind: 'sent', status: 'processing' });
-  assert.deepEqual(h.attempted, ['yebeck:po_manual1'], 'the provider was called');
+  assert.deepEqual(h.attempted, ['mock:po_manual1'], 'the provider was called');
   assert.deepEqual(h.failedAttempts, [], 'no dispatch failure recorded');
   assert.deepEqual(h.markedProcessing, ['55555555-5555-4555-8555-555555555555']);
 });
 
-test('dispatcher: yebeck lookup answering without a name still dispatches — advisory only', async () => {
-  const h = dispatcherHarness({ yebeckLookup: async () => '' });
-  const outcome = await h.dispatcher.dispatchOne(payoutRow({ providerKey: 'yebeck' }));
+test('dispatcher: provider lookup answering without a name still dispatches — advisory only', async () => {
+  const h = dispatcherHarness({ providerLookup: async () => '' });
+  const outcome = await h.dispatcher.dispatchOne(payoutRow({ providerKey: 'mock' }));
   assert.deepEqual(outcome, { kind: 'sent', status: 'processing' }, 'a 2xx with no name never holds the payout');
-  assert.deepEqual(h.attempted, ['yebeck:po_manual1']);
+  assert.deepEqual(h.attempted, ['mock:po_manual1']);
   assert.deepEqual(h.failedAttempts, [], 'a lookup miss records no dispatch failure');
   assert.deepEqual(h.markedProcessing, ['55555555-5555-4555-8555-555555555555']);
   const warn = h.logs.find((l) => l.level === 'warn' && /without a verified name/.test(l.msg));
@@ -521,11 +515,11 @@ test('dispatcher: yebeck lookup answering without a name still dispatches — ad
   assert.equal(warn!.fields?.lookupOutcome, 'no_name');
 });
 
-test('dispatcher: yebeck lookup 422 (null) still dispatches — advisory only', async () => {
-  const h = dispatcherHarness({ yebeckLookup: async () => null });
-  const outcome = await h.dispatcher.dispatchOne(payoutRow({ providerKey: 'yebeck' }));
+test('dispatcher: provider lookup 422 (null) still dispatches — advisory only', async () => {
+  const h = dispatcherHarness({ providerLookup: async () => null });
+  const outcome = await h.dispatcher.dispatchOne(payoutRow({ providerKey: 'mock' }));
   assert.deepEqual(outcome, { kind: 'sent', status: 'processing' }, 'a genuine 422 from the lookup never holds the payout');
-  assert.deepEqual(h.attempted, ['yebeck:po_manual1']);
+  assert.deepEqual(h.attempted, ['mock:po_manual1']);
   assert.deepEqual(h.failedAttempts, []);
   assert.deepEqual(h.markedProcessing, ['55555555-5555-4555-8555-555555555555']);
   const warn = h.logs.find((l) => l.level === 'warn' && /without a verified name/.test(l.msg));
@@ -533,11 +527,11 @@ test('dispatcher: yebeck lookup 422 (null) still dispatches — advisory only', 
   assert.equal(warn!.fields?.lookupOutcome, 'no_account');
 });
 
-test('dispatcher: yebeck lookup throwing still dispatches — advisory only', async () => {
-  const h = dispatcherHarness({ yebeckLookup: async () => { throw new Error('Yebeck account-name lookup failed (HTTP 500)'); } });
-  const outcome = await h.dispatcher.dispatchOne(payoutRow({ providerKey: 'yebeck' }));
+test('dispatcher: provider lookup throwing still dispatches — advisory only', async () => {
+  const h = dispatcherHarness({ providerLookup: async () => { throw new Error('provider account-name lookup failed (HTTP 500)'); } });
+  const outcome = await h.dispatcher.dispatchOne(payoutRow({ providerKey: 'mock' }));
   assert.deepEqual(outcome, { kind: 'sent', status: 'processing' }, 'a lookup that cannot run never holds the payout');
-  assert.deepEqual(h.attempted, ['yebeck:po_manual1']);
+  assert.deepEqual(h.attempted, ['mock:po_manual1']);
   assert.deepEqual(h.failedAttempts, []);
   assert.deepEqual(h.markedProcessing, ['55555555-5555-4555-8555-555555555555']);
   assert.ok(h.logs.some((l) => l.level === 'warn' && /lookup threw/.test(l.msg)), 'the throw is logged');

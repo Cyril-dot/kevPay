@@ -19,11 +19,6 @@ import { LedgerRepo, insertMerchantNotification, fmtMinor } from "@kevpay/db";
 import { payoutAccountDisbursed, payoutInitiated } from "@kevpay/ledger";
 import { listRefunds, decideRefund, type RefundSender } from "./refunds.js";
 import {
-  getYebeckSettings,
-  getYebeckSettingsMasked,
-  yebeckWebhookUrl,
-  upsertYebeckSettings,
-  YEBECK_API_BASE_URL,
   getOneWalletSettings,
   getOneWalletSettingsMasked,
   upsertOneWalletSettings,
@@ -31,7 +26,7 @@ import {
   ONEWALLET_API_BASE_URL,
   ONEWALLET_WEBHOOK_PATH,
 } from "@kevpay/db";
-import { presentPayoutStatus, SweepRepo, DEFAULT_SWEEP_THRESHOLD_MINOR } from "@kevpay/db";
+import { presentPayoutStatus } from "@kevpay/db";
 import {
   getActiveGateway,
   providerSendFeeMinor,
@@ -68,26 +63,17 @@ export interface AuthDeps {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   readonly providers?: Map<string, any>;
   readonly defaultProviderKey?: string;
-  /** Customer-refund plumbing (2026-10-19): the chain refund sender.
+  /** Customer-refund plumbing (2026-10-19): the refund sender.
    *  Absent sender = approvals park at 'approved'. (The SMS sender
    *  that used to sit beside it was removed repo-wide 2026-11-23;
    *  the merchant-SMS admin endpoint in this file went with it.) */
   readonly refundSender?: RefundSender | null;
-  /** Vault for sealing admin-set gateway secrets (Yebeck). Absent
-   *  → Yebeck writes answer 501, exactly like webhook-endpoint
-   *  registration without CREDENTIAL_VAULT_KEY. */
+  /** Vault for sealing the admin-set One Wallet key. Absent
+   *  → settings writes answer 501. */
   readonly vault?: Vault | null;
   /** Public base of the ingress (callback) host, for the webhook URL
    *  the admin page must display. Defaults to CALLBACK_BASE_URL. */
   readonly callbackBaseUrl?: string;
-  /** Rebuild the Yebeck adapter from current credentials without
-   *  a deploy (see providers.ts ensureYebeckProvider). Wired in
-   *  main.ts; absent → the reload endpoint answers 501. */
-  readonly reloadYebeckProvider?: () => Promise<{
-    registered: boolean;
-    source: string;
-    error?: string;
-  }>;
   /** Rebuild the One Wallet adapter from current credentials
    *  without a deploy (see providers.ts ensureOneWalletProvider).
    *  Wired in main.ts; absent → the reload endpoint answers 501. */
@@ -98,13 +84,7 @@ export interface AuthDeps {
     mode: "live" | "test" | null;
     error?: string;
   }>;
-  /** Yebeck account-name lookup, for verifying a sweep wallet at
-   *  save time — ADVISORY-ONLY (owner order, 2026-11-27): a
-   *  missing name never refuses the save; the verified name
-   *  replaces the admin-typed one when it comes back, otherwise
-   *  the typed name stands. Wired in main.ts from the same
-   *  adapter lookup the disbursement endpoint uses; absent → the
-   *  wallet is saved with the admin-typed name, unverified. */
+  /** Advisory account-name lookup; absent = proceed unverified. */
   readonly lookupAccountName?: (input: {
     channel: 'mobile_money' | 'bank_transfer';
     msisdn?: string;
@@ -401,7 +381,7 @@ export async function handleAuthRoutes(
       deps.log("info", "merchant fees updated", { merchantId: fees[1], adminId, feeBps, reserveBps });
       return send(res, 200, {
         ok: true,
-        fee_akwapay_bps_override: result.feeAkwaPayBpsOverride,
+        fee_kevpay_bps_override: result.feeKevpayBpsOverride,
         fee_reserve_bps_override: result.feeReserveBpsOverride,
       });
     }
@@ -797,7 +777,7 @@ export async function handleAuthRoutes(
 
     /* ---- admin direct withdrawal (owner order, 2026-11-28) ----
      * The admin withdraws straight from the gateway float (the
-     * Yebeck available balance — the same source the auto-sweep
+     * One Wallet available balance — the float
      * disburses from) to a MoMo number, on demand. No merchant is
      * involved: the payout row carries source 'admin_withdrawal'
      * and a null merchant_id, and the dispatcher debits the
@@ -813,12 +793,12 @@ export async function handleAuthRoutes(
      * commission is always 0 and net == gross, whatever any
      * per-merchant override says — this path never reads one.
      *   - send fee: providerSendFeeMinor(net, provider) — 0 on
-     *     the Yebeck rail (Yebeck's own fee is reported at
+     *     the One Wallet rail (its own fee is reported at
      *     settlement and stamped on the row, never
      *     pre-deducted).
      *   - NO 2% platform fee: that rides only on the legacy
      *     auto-withdrawal queue (calculatePayoutSplit).
-     * The ACTUAL amount withdrawn — what Yebeck is told to
+     * The ACTUAL amount withdrawn — what One Wallet is told to
      * send and what lands — is net = gross − commission −
      * send fee, which here is just the gross. The response
      * carries all four figures, so the admin sees the real
@@ -829,7 +809,7 @@ export async function handleAuthRoutes(
      * two-strike rule) — no parallel send path. The account-name
      * lookup is advisory-only (4b00f0a/110bc76/d12ba5c): a missing
      * name never blocks, no 402, no phone-guard strike. A dead
-     * destination is refused by Yebeck at dispatch, no money
+     * destination is refused at dispatch, no money
      * moves. The float check is against the FULL amount — with
      * no commission, net == gross, so the amount that leaves
      * the float is the amount requested; a float holding exactly
@@ -865,7 +845,7 @@ export async function handleAuthRoutes(
       if (!network || !["MTN", "TELECEL", "AIRTELTIGO"].includes(network)) {
         return send(res, 400, { error: { code: "invalid_network", message: "network must be MTN, TELECEL or AIRTELTIGO." } });
       }
-      // Canonical 233-form, the form Yebeck takes: 0XXXXXXXXX → 233XXXXXXXXX.
+      // Canonical 233-form: 0XXXXXXXXX → 233XXXXXXXXX.
       const digits = accountRaw.replace(/\D/g, "");
       const account = digits.startsWith("233") ? digits : digits.startsWith("0") ? `233${digits.slice(1)}` : digits;
       if (!/^233\d{9}$/.test(account)) {
@@ -964,7 +944,7 @@ export async function handleAuthRoutes(
           SELECT max_disbursement_minor::text AS max_disbursement FROM platform_settings LIMIT 1
         `) as Array<{ max_disbursement: string | null }>;
         if (limitRow?.max_disbursement != null) maxDisbursementMinor = BigInt(limitRow.max_disbursement);
-      } catch { /* pre-migration 034: default stands */ }
+      } catch { /* default stands */ }
       if (amount > maxDisbursementMinor) {
         return send(res, 400, {
           error: {
@@ -982,11 +962,11 @@ export async function handleAuthRoutes(
       // No 2% platform fee either — that rides only on the
       // legacy auto-withdrawal queue. The send fee is priced
       // off the net, the way the dispatcher prices it; on
-      // Yebeck it is 0 (Yebeck's own fee is reported at
+      // One Wallet it is 0 (its own fee is reported at
       // settlement and stamped on the row, never pre-deducted).
       const commissionMinor = 0n;
       const netMinor = amount;
-      const providerKey = (await getActiveGateway(deps.sql).catch(() => null)) ?? "yebeck";
+      const providerKey = (await getActiveGateway(deps.sql).catch(() => null)) ?? "onewallet";
       const sendFeeMinor = providerSendFeeMinor(netMinor, providerKey);
       const landedMinor = netMinor - sendFeeMinor;
       if (landedMinor <= 0n) {
@@ -1013,7 +993,7 @@ export async function handleAuthRoutes(
         });
       }
 
-      // Float check, against provider truth: the Yebeck available
+      // Float check, against provider truth: the One Wallet available
       // balance must cover the FULL amount — with no commission,
       // net == gross, so the amount that leaves the float is the
       // amount requested. An unreadable balance fails closed:
@@ -1029,27 +1009,19 @@ export async function handleAuthRoutes(
       }
       if (floatMinor == null) {
         return send(res, 503, {
-          error: { code: "float_unavailable", message: "Could not read the Yebeck float balance. Nothing was sent — try again." },
+          error: { code: "float_unavailable", message: "Could not read the One Wallet float balance. Nothing was sent — try again." },
         });
       }
       if (floatMinor < netMinor) {
         return send(res, 400, {
           error: {
             code: "insufficient_float",
-            message: `The Yebeck float holds ${fmtMinor(floatMinor)} — not enough for the ${fmtMinor(netMinor)} this withdrawal would send. Nothing was sent.`,
+            message: `The One Wallet float holds ${fmtMinor(floatMinor)} — not enough for the ${fmtMinor(netMinor)} this withdrawal would send. Nothing was sent.`,
           },
         });
       }
 
-      // Yebeck lookup, ADVISORY-ONLY (owner order, 2026-11-27 —
-      // the payout-side twin of the 4b00f0a collection fix): ask
-      // Yebeck (POST /account-name) for the destination's name and
-      // log the outcome, but NEVER refuse on it. A lookup that
-      // finds no account, answers without a name, or cannot run
-      // leaves the caller-supplied name on the row and the payout
-      // proceeds — the disbursement itself is the final check.
-      // The VERIFIED name, when one comes back, still replaces the
-      // caller-supplied one on the row. No lookup wired (Yebeck
+      // Account lookup, ADVISORY-ONLY. No lookup wired
       // unregistered) → proceed the same way.
       let destinationName = name || "Customer";
       if (deps.lookupAccountName) {
@@ -1061,19 +1033,19 @@ export async function handleAuthRoutes(
             network: network as "MTN" | "TELECEL" | "AIRTELTIGO",
           });
         } catch (err) {
-          deps.log("warn", "admin withdrawal: yebeck account lookup threw — proceeding with the supplied name", { adminId, error: String(err) });
+          deps.log("warn", "admin withdrawal: account lookup threw — proceeding with the supplied name", { adminId, error: String(err) });
         }
         if (lookup) {
           if (lookup.ok) {
             destinationName = lookup.accountName;
           } else {
-            deps.log("warn", "admin withdrawal: yebeck account lookup did not verify the destination — proceeding with the supplied name", {
+            deps.log("warn", "admin withdrawal: account lookup did not verify the destination — proceeding with the supplied name", {
               adminId, maskedAccount: maskMsisdn(account), reason: lookup.reason ?? "unknown", message: lookup.message,
             });
           }
         }
       } else {
-        deps.log("warn", "admin withdrawal: yebeck account lookup unavailable — proceeding with the supplied name", { adminId });
+        deps.log("warn", "admin withdrawal: account lookup unavailable — proceeding with the supplied name", { adminId });
       }
 
       const id = randomUUID();
@@ -1152,7 +1124,7 @@ export async function handleAuthRoutes(
             id,
             publicId,
             merchantId: null,
-            // Yebeck is live-only, and the admin console operates
+            // The admin console operates
             // in live mode (see platformStats("live") above) — an
             // admin withdrawal is always a live-mode row.
             mode: 'live',
@@ -1210,7 +1182,7 @@ export async function handleAuthRoutes(
 
     /* ---- admin gateway float balance (owner order, 2026-11-28) ----
      * What the Withdraw tab shows beside the form: the LIVE
-     * Yebeck available balance — the same float, read the same
+     * One Wallet available balance — the same float, read the same
      * way, as the POST /v1/admin/withdraw float check
      * (provider.getAvailableBalance("GHS")). A live read on
      * every call, no caching anywhere on this path: a cached
@@ -1223,7 +1195,7 @@ export async function handleAuthRoutes(
      * cover it. */
     if (req.method === "GET" && path === "/v1/admin/balance") {
       const denied = guard("payouts.read"); if (denied) return true;
-      const providerKey = (await getActiveGateway(deps.sql).catch(() => null)) ?? "yebeck";
+      const providerKey = (await getActiveGateway(deps.sql).catch(() => null)) ?? "onewallet";
       const provider = deps.providers?.get(providerKey) as
         | { getAvailableBalance?: (currency: string) => Promise<number | null> }
         | undefined;
@@ -1238,7 +1210,7 @@ export async function handleAuthRoutes(
       }
       if (availableMinor == null) {
         return send(res, 503, {
-          error: { code: "balance_unavailable", message: "Could not read the Yebeck float balance right now. Try again." },
+          error: { code: "balance_unavailable", message: "Could not read the One Wallet float balance right now. Try again." },
         });
       }
       return send(res, 200, {
@@ -1285,9 +1257,8 @@ export async function handleAuthRoutes(
         withdrawals_enabled: row?.withdrawals_enabled ?? true,
         payouts_enabled: row?.payouts_enabled ?? true,
         gateway_message: row?.gateway_message ?? null,
-        // Pre-migration 027 there is no column; 'blupay' is the
-        // standing default, so the console shows today's behaviour.
-        active_gateway: row?.active_gateway ?? "blupay",
+        // One Wallet only — any saved legacy value heals.
+        active_gateway: "onewallet",
         updated_at: row?.updated_at ?? null,
       });
     }
@@ -1301,9 +1272,9 @@ export async function handleAuthRoutes(
       const message = body.gateway_message !== undefined ? (body.gateway_message ? String(body.gateway_message) : null) : undefined;
       const activeGateway = body.active_gateway !== undefined ? String(body.active_gateway) : undefined;
 
-      if (activeGateway !== undefined && !["blupay", "mojopay", "yebeck", "onewallet"].includes(activeGateway)) {
+      if (activeGateway !== undefined && activeGateway !== "onewallet") {
         return send(res, 400, {
-          error: { code: "invalid_input", message: "active_gateway must be blupay, mojopay, yebeck or onewallet." },
+          error: { code: "invalid_input", message: "active_gateway must be onewallet — kevPay runs One Wallet only." },
         });
       }
 
@@ -1333,12 +1304,11 @@ export async function handleAuthRoutes(
         try {
           await deps.sql`UPDATE platform_settings SET active_gateway = ${activeGateway} WHERE id = TRUE`;
         } catch (err) {
-          // Pre-migration 034 the CHECK still rejects 'yebeck'
-          // with a check violation; surface that as a migration
+          // Check violation: surface as migration answer.
           // answer, not a 500, so the console can say what to do.
           deps.log("warn", "active_gateway update failed", { adminId, activeGateway, error: String(err) });
           return send(res, 409, {
-            error: { code: "migration_required", message: `Setting the active gateway to ${activeGateway} needs the gateway migrations (033–034 for yebeck, 043 for onewallet). Run \`npm run migrate\` once, then try again.` },
+            error: { code: "migration_required", message: "Gateway settings need the latest migrations. They apply automatically on boot — restart the backend, then try again." },
           });
         }
       }
@@ -1347,254 +1317,7 @@ export async function handleAuthRoutes(
       return send(res, 200, { ok: true });
     }
 
-    /* ---- Yebeck gateway settings (migrations 033–034) ----
-     *
-     * The Ghana gateway: direct MoMo prompt for collections on all
-     * three networks, plus automatic disbursements. Credentials are
-     * set here by a super admin, encrypted at rest with the Vault,
-     * and masked on read — last four only, never full values, never
-     * logged. An empty secret field on PUT means "keep existing"; a
-     * masked value (••••1234) sent back is rejected, so a form that
-     * round-trips the display value can never store the mask as the
-     * secret. Yebeck has ONE secret (the API key) — no merchant id,
-     * username or webhook secret: Yebeck documents no webhook
-     * signature scheme, so callbacks are doorbells and settlement
-     * always comes from a status re-query.
-     *
-     * PAYOUTS: Yebeck supports disbursements, so a disbursement
-     * created while it is active is `requested` with provider_key
-     * 'yebeck'; once an admin approves it in the Withdrawals queue
-     * the dispatcher sends it through Yebeck automatically (see
-     * me.ts). There is no manual path any more: the old mark-paid
-     * endpoint (admin pays outside kevPay, then marks paid) was
-     * removed with Payteller.
-     *
-     * PAYOUT LIMITS (migration 034) live on platform_settings and
-     * ride this section's GET/PUT: max_disbursement_minor caps a
-     * single Yebeck disbursement (GH₵10,000 — Yebeck's own cap),
-     * max_withdrawal_minor caps a single merchant withdrawal
-     * request. Both default to 1,000,000 minor. */
-    const yebeckBase = deps.callbackBaseUrl
-      ?? process.env.CALLBACK_BASE_URL
-      ?? "http://localhost:3001";
-    const yebeckEnv = "live"; // Yebeck is live-only: no sandbox, no test keys.
-
-    /** Payout limits, fail-soft to the migration-034 defaults. */
-    const yebeckPayoutLimits = async (): Promise<{ maxDisbursementMinor: number; maxWithdrawalMinor: number }> => {
-      try {
-        const [row] = (await deps.sql`
-          SELECT max_disbursement_minor::text AS max_disbursement,
-                 max_withdrawal_minor::text AS max_withdrawal
-          FROM platform_settings LIMIT 1
-        `) as Array<{ max_disbursement: string | null; max_withdrawal: string | null }>;
-        return {
-          maxDisbursementMinor: Number(row?.max_disbursement ?? 1000000),
-          maxWithdrawalMinor: Number(row?.max_withdrawal ?? 1000000),
-        };
-      } catch {
-        return { maxDisbursementMinor: 1000000, maxWithdrawalMinor: 1000000 };
-      }
-    };
-
-    if (req.method === "GET" && path === "/v1/admin/settings/yebeck") {
-      const denied = guard("*"); if (denied) return true;
-      const masked = await getYebeckSettingsMasked(deps.sql, yebeckBase);
-      // No vault gate: the URL falls back to the environment token
-      // when nothing is stored yet, and that needs no decryption.
-      const webhookUrl = await yebeckWebhookUrl(deps.sql, deps.vault, yebeckBase).catch(() => null);
-      // Ingress accepts the webhook only when the SAME token is set
-      // as YEBECK_CALLBACK_TOKEN in its environment. The API
-      // process can only report what it sees: whether its own env
-      // carries a token and whether it matches the stored one.
-      const envToken = process.env.YEBECK_CALLBACK_TOKEN ?? "";
-      let ingressTokenMatchesEnv: boolean | null = null;
-      if (masked.configured && deps.vault) {
-        const stored = await getYebeckSettings(deps.sql, deps.vault).catch(() => null);
-        ingressTokenMatchesEnv = stored ? stored.callbackToken === envToken : null;
-      }
-      const limits = await yebeckPayoutLimits();
-      return send(res, 200, {
-        configured: masked.configured,
-        api_key_masked: masked.apiKeyMasked,
-        callback_token_masked: masked.callbackTokenMasked,
-        webhook_url: webhookUrl,
-        updated_at: masked.updatedAt,
-        environment: yebeckEnv,
-        ingress_token_env_set: envToken.length > 0,
-        ingress_token_matches_env: ingressTokenMatchesEnv,
-        max_disbursement_minor: limits.maxDisbursementMinor,
-        max_withdrawal_minor: limits.maxWithdrawalMinor,
-      });
-    }
-
-    if (req.method === "PUT" && path === "/v1/admin/settings/yebeck") {
-      const denied = guard("*"); if (denied) return true;
-      if (!deps.vault) {
-        return send(res, 501, {
-          error: {
-            code: "not_configured",
-            message: "Yebeck settings need a credential vault (CREDENTIAL_VAULT_KEY is unset).",
-          },
-        });
-      }
-      const body = await readJson(req);
-      const apiKey = body.api_key !== undefined ? String(body.api_key) : undefined;
-      const maxDisbursementMinor = body.max_disbursement_minor !== undefined ? Number(body.max_disbursement_minor) : undefined;
-      const maxWithdrawalMinor = body.max_withdrawal_minor !== undefined ? Number(body.max_withdrawal_minor) : undefined;
-
-      if (apiKey !== undefined && apiKey.includes("•")) {
-        return send(res, 400, {
-          error: { code: "invalid_input", message: "api_key looks like a masked value — paste the full secret, or leave it empty to keep the stored one." },
-        });
-      }
-      for (const [field, value] of [["max_disbursement_minor", maxDisbursementMinor], ["max_withdrawal_minor", maxWithdrawalMinor]] as const) {
-        if (value !== undefined && (!Number.isInteger(value) || value < 0)) {
-          return send(res, 400, {
-            error: { code: "invalid_input", message: `${field} must be a non-negative integer in minor units (pesewas).` },
-          });
-        }
-      }
-
-      const existing = await getYebeckSettingsMasked(deps.sql, yebeckBase);
-      if (!existing.configured && !apiKey) {
-        return send(res, 400, {
-          error: {
-            code: "invalid_input",
-            message: "First save needs api_key. Later saves can omit it to keep the stored one.",
-          },
-        });
-      }
-
-      let saved;
-      try {
-        saved = await upsertYebeckSettings(
-          deps.sql,
-          deps.vault,
-          { apiKey: apiKey || undefined },
-          adminId,
-          yebeckBase,
-        );
-      } catch (err) {
-        deps.log("warn", "yebeck settings save failed", { adminId, error: String(err) });
-        return send(res, 409, {
-          error: { code: "migration_required", message: "Yebeck settings need database migration 033. Run `npm run migrate` once, then try again." },
-        });
-      }
-      // Payout limits ride on platform_settings (migration 034).
-      if (maxDisbursementMinor !== undefined || maxWithdrawalMinor !== undefined) {
-        try {
-          if (maxDisbursementMinor !== undefined) {
-            await deps.sql`UPDATE platform_settings SET max_disbursement_minor = ${maxDisbursementMinor}::bigint WHERE id = TRUE`;
-          }
-          if (maxWithdrawalMinor !== undefined) {
-            await deps.sql`UPDATE platform_settings SET max_withdrawal_minor = ${maxWithdrawalMinor}::bigint WHERE id = TRUE`;
-          }
-        } catch (err) {
-          deps.log("warn", "yebeck payout limits save failed", { adminId, error: String(err) });
-          return send(res, 409, {
-            error: { code: "migration_required", message: "Yebeck payout limits need database migration 034. Run `npm run migrate` once, then try again." },
-          });
-        }
-      }
-      deps.log("info", "yebeck settings updated", { adminId });
-      // Saving must actually apply the credentials. The running
-      // process keeps its provider map until something rebuilds it,
-      // so a save that only writes the row leaves the gateway
-      // unregistered: the pay endpoint kept 503ing after a save
-      // until a restart or a reload click, while the page said
-      // "Saving applies the credentials automatically". Re-register
-      // here, best-effort — a registration failure must not fail
-      // the save itself, but the caller must see it.
-      let registration: { registered: boolean; source: string; error?: string } | null = null;
-      if (deps.reloadYebeckProvider) {
-        try {
-          registration = await deps.reloadYebeckProvider();
-        } catch (err) {
-          registration = { registered: false, source: "reload", error: String(err) };
-        }
-        deps.log("info", "yebeck provider reload after save", { adminId, ...registration });
-      }
-      const limits = await yebeckPayoutLimits();
-      return send(res, 200, {
-        configured: saved.configured,
-        api_key_masked: saved.apiKeyMasked,
-        callback_token_masked: saved.callbackTokenMasked,
-        webhook_url: saved.webhookUrl,
-        updated_at: saved.updatedAt,
-        environment: yebeckEnv,
-        max_disbursement_minor: limits.maxDisbursementMinor,
-        max_withdrawal_minor: limits.maxWithdrawalMinor,
-        registration,
-      });
-    }
-
-    // POST /v1/admin/settings/yebeck/test — GET /account-balance
-    // against Yebeck with the STORED credentials (an authenticated
-    // call: 200 means the key is valid, 401 means it is not).
-    // Yebeck has no /auth probe endpoint. Plain pass/fail +
-    // environment; the provider's status is reported, secrets
-    // never leave the server and are never logged.
-    if (req.method === "POST" && path === "/v1/admin/settings/yebeck/test") {
-      const denied = guard("*"); if (denied) return true;
-      const stored = deps.vault
-        ? await getYebeckSettings(deps.sql, deps.vault).catch(() => null)
-        : null;
-      if (!stored) {
-        return send(res, 409, {
-          error: { code: "not_configured", message: "No Yebeck credentials are stored yet. Save them first, then test the connection." },
-        });
-      }
-      const baseUrl = (process.env.YEBECK_BASE_URL ?? YEBECK_API_BASE_URL).replace(/\/$/, "");
-      const controller = new AbortController();
-      const timer = setTimeout(() => controller.abort(), 10_000);
-      try {
-        const resp = await fetch(`${baseUrl}/account-balance`, {
-          method: "GET",
-          headers: {
-            Authorization: `Bearer ${stored.apiKey}`,
-          },
-          signal: controller.signal,
-        });
-        const ok = resp.status === 200;
-        deps.log("info", "yebeck connection test", { adminId, ok, status: resp.status });
-        return send(res, 200, {
-          ok,
-          environment: yebeckEnv,
-          status: resp.status,
-          message: ok
-            ? "Yebeck accepted the stored credentials."
-            : `Yebeck refused the stored credentials (HTTP ${resp.status}). Check the API key, then save again.`,
-        });
-      } catch (err) {
-        deps.log("warn", "yebeck connection test failed", { adminId, error: String(err) });
-        return send(res, 200, {
-          ok: false,
-          environment: yebeckEnv,
-          status: null,
-          message: "Could not reach Yebeck. Check the network, then try again.",
-        });
-      } finally {
-        clearTimeout(timer);
-      }
-    }
-
-    // POST /v1/admin/settings/yebeck/reload — rebuild the
-    // Yebeck adapter from the current credentials (stored or
-    // env) WITHOUT a deploy or restart. Use after saving keys, or
-    // after the adapter package lands, to make the new config live.
-    if (req.method === "POST" && path === "/v1/admin/settings/yebeck/reload") {
-      const denied = guard("*"); if (denied) return true;
-      if (!deps.reloadYebeckProvider) {
-        return send(res, 501, {
-          error: { code: "not_configured", message: "Provider reload is not wired on this server." },
-        });
-      }
-      const result = await deps.reloadYebeckProvider();
-      deps.log("info", "yebeck provider reload", { adminId, ...result });
-      return send(res, 200, { ok: result.registered, ...result, environment: yebeckEnv });
-    }
-
-    /* ---- One Wallet gateway settings (migration 043) ----
+    /* ---- One Wallet gateway settings ----
      *
      * Wired exactly like FastPay/InstantPay: ONE admin-set secret
      * (the Bearer key, ok_live_… / ok_test_…), encrypted at rest
@@ -1713,7 +1436,7 @@ export async function handleAuthRoutes(
         });
       }
       deps.log("info", "onewallet settings updated", { adminId, enabled });
-      // Saving applies the credentials immediately (the Yebeck
+      // Saving applies the credentials immediately (the
       // lesson): re-register best-effort and report the outcome.
       let registration: { registered: boolean; source: string; enabled: boolean; mode: "live" | "test" | null; error?: string } | null = null;
       if (deps.reloadOneWalletProvider) {
@@ -1807,157 +1530,6 @@ export async function handleAuthRoutes(
       const result = await deps.reloadOneWalletProvider();
       deps.log("info", "onewallet provider reload", { adminId, ...result });
       return send(res, 200, { ok: result.registered, ...result, environment: result.mode });
-    }
-
-    /* ---------------- Auto-sweep (owner order, 2026-11-27) ----------------
-     * Platform money out of the gateway: when the Yebeck available
-     * balance reaches the threshold (default GH₵5,000) the worker
-     * sweeps the FULL balance to an admin-set wallet, rotating
-     * across the admins who set one. No commission, no fee — it is
-     * the platform's own money moving to the admin. The log is
-     * append-only; the wallet config itself is a setting and may
-     * be changed or removed. */
-
-    const sweepWalletJson = (w: {
-      id: string; adminUserId: string; adminName: string;
-      destinationKind: string; accountNumber: string;
-      network: string | null; bankCode: string | null;
-      accountName: string; createdAt: string;
-    }) => ({
-      id: w.id,
-      admin_user_id: w.adminUserId,
-      admin_name: w.adminName,
-      destination_kind: w.destinationKind,
-      account_number: w.accountNumber,
-      network: w.network,
-      bank_code: w.bankCode,
-      account_name: w.accountName,
-      created_at: w.createdAt,
-    });
-
-    if (req.method === "GET" && path === "/v1/admin/settings/sweep") {
-      const denied = guard("*"); if (denied) return true;
-      const repo = new SweepRepo(deps.sql);
-      const threshold = await repo.getThresholdMinor().catch(() => DEFAULT_SWEEP_THRESHOLD_MINOR);
-      const wallets = await repo.listWallets().catch(() => []);
-      return send(res, 200, {
-        threshold_minor: threshold.toString(),
-        wallets: wallets.map(sweepWalletJson),
-      });
-    }
-
-    if (req.method === "PUT" && path === "/v1/admin/settings/sweep") {
-      const denied = guard("*"); if (denied) return true;
-      const body = await readJson(req);
-      const threshold = (body as Record<string, unknown>).threshold_minor;
-      if (typeof threshold !== "number" || !Number.isInteger(threshold) || threshold < 0) {
-        return send(res, 400, { error: { code: "invalid_threshold", message: "threshold_minor must be a non-negative integer (minor units)." } });
-      }
-      const repo = new SweepRepo(deps.sql);
-      try {
-        await repo.setThresholdMinor(BigInt(threshold));
-      } catch {
-        return send(res, 409, { error: { code: "migration_required", message: "Run the 035 auto-sweep migration first." } });
-      }
-      deps.log("info", "sweep threshold set", { adminId, thresholdMinor: threshold });
-      return send(res, 200, { threshold_minor: String(threshold) });
-    }
-
-    if (req.method === "POST" && path === "/v1/admin/settings/sweep/wallet") {
-      const denied = guard("*"); if (denied) return true;
-      const body = await readJson(req) as Record<string, unknown>;
-      const kind = body.destination_kind;
-      const accountNumber = String(body.account_number ?? "").trim();
-      const network = typeof body.network === "string" ? body.network.toUpperCase() : "";
-      const bankCode = typeof body.bank_code === "string" ? body.bank_code.trim() : "";
-      const bad = (code: string, message: string) => send(res, 400, { error: { code, message } });
-      if (kind !== "mobile_money" && kind !== "bank") return bad("invalid_destination", "destination_kind must be 'mobile_money' or 'bank'.");
-      if (!accountNumber) return bad("invalid_destination", "account_number is required.");
-      if (kind === "mobile_money" && network !== "MTN" && network !== "TELECEL" && network !== "AIRTELTIGO") {
-        return bad("invalid_destination", "network must be MTN, TELECEL or AIRTELTIGO.");
-      }
-      if (kind === "bank" && !bankCode) return bad("invalid_destination", "bank_code is required for a bank wallet.");
-      const admin = await deps.admin.findAdminById(adminId);
-      if (!admin) return send(res, 404, { error: { code: "not_found", message: "Admin not found." } });
-      // Verify the wallet against Yebeck where the lookup is wired —
-      // ADVISORY-ONLY (owner order, 2026-11-27, the payout-side
-      // twin of the 4b00f0a collection fix): a lookup that finds no
-      // account, answers without a name, or cannot run NEVER
-      // refuses the save. The verified name replaces the
-      // admin-typed one when it comes back; otherwise the typed
-      // name stands and the sweep's own disbursement is the final
-      // check. The admin must still type a name when the lookup
-      // gives none — the wallet row needs one.
-      let accountName = String(body.account_name ?? "").trim();
-      if (deps.lookupAccountName) {
-        const result = await deps.lookupAccountName(
-          kind === "mobile_money"
-            ? { channel: "mobile_money", msisdn: accountNumber, network: network as 'MTN' | 'TELECEL' | 'AIRTELTIGO' }
-            : { channel: "bank_transfer", bankCode, accountNumber },
-        ).catch(() => null);
-        if (result?.ok) {
-          accountName = result.accountName;
-        } else if (result) {
-          deps.log("warn", "sweep wallet lookup did not verify the destination — saving with the typed name", {
-            adminId, reason: result.reason ?? "unknown", message: result.message,
-          });
-        } else {
-          deps.log("warn", "sweep wallet lookup threw — saving with the typed name", { adminId });
-        }
-      }
-      if (!accountName) {
-        return bad("invalid_destination", "account_name is required when the account cannot be verified.");
-      }
-      const repo = new SweepRepo(deps.sql);
-      try {
-        const wallet = await repo.upsertWallet({
-          adminUserId: adminId,
-          adminName: admin.name,
-          destinationKind: kind,
-          accountNumber,
-          network: kind === "mobile_money" ? network : null,
-          bankCode: kind === "bank" ? bankCode : null,
-          accountName,
-        });
-        deps.log("info", "sweep wallet set", { adminId, adminName: admin.name, kind });
-        return send(res, 200, { wallet: sweepWalletJson(wallet) });
-      } catch {
-        return send(res, 409, { error: { code: "migration_required", message: "Run the 035 auto-sweep migration first." } });
-      }
-    }
-
-    if (req.method === "DELETE" && path === "/v1/admin/settings/sweep/wallet") {
-      const denied = guard("*"); if (denied) return true;
-      const repo = new SweepRepo(deps.sql);
-      const deleted = await repo.deleteWallet(adminId).catch(() => false);
-      deps.log("info", "sweep wallet removed", { adminId, deleted });
-      return send(res, 200, { deleted });
-    }
-
-    if (req.method === "GET" && path === "/v1/admin/sweep-logs") {
-      const denied = guard("payouts.read"); if (denied) return true;
-      const repo = new SweepRepo(deps.sql);
-      const rows = await repo.listSweeps(200).catch(() => []);
-      const totals = await repo.sweepTotals().catch(() => ({ perDay: [], grandTotalMinor: 0n }));
-      return send(res, 200, {
-        data: rows.map((r) => ({
-          id: r.id,
-          amount_minor: r.amountMinor.toString(),
-          admin_user_id: r.adminUserId,
-          admin_name: r.adminName,
-          destination_kind: r.destinationKind,
-          destination_account: r.destinationAccount,
-          destination_network: r.destinationNetwork,
-          destination_bank_code: r.destinationBankCode,
-          yebeck_reference: r.yebeckReference,
-          status: r.status,
-          failure_reason: r.failureReason,
-          created_at: r.createdAt,
-          completed_at: r.completedAt,
-        })),
-        per_day: totals.perDay.map((d) => ({ day: d.day, total_minor: d.totalMinor.toString() })),
-        grand_total_minor: totals.grandTotalMinor.toString(),
-      });
     }
 
     return send(res, 404, { error: { code: "not_found", message: `No such admin endpoint: ${path}` } });

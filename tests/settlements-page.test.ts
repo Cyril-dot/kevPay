@@ -6,9 +6,9 @@
  * payout depends on was buried — and the Send copy still described
  * the deleted manual path ("your request goes to the admin, who
  * pays you and marks it paid"). The page now leads with the move
- * (fund first, then send) and the Send copy states the live Yebeck
- * model (instant at any amount — the ≥ GH₵1,000 approval lock was
- * removed 2026-11-27, owner order). These are source-level checks:
+ * (fund first, then send) and the Send copy states the manual-park
+ * model (amount reserved and queued for payment — One Wallet
+ * cannot disburse to merchants). These are source-level checks:
  * the page is a client component with no DOM harness in this suite.
  */
 import { test } from 'node:test';
@@ -34,9 +34,8 @@ test('no stale manual-path copy remains on the page', () => {
   assert.ok(!source.includes('who pays you'), 'no "who pays you" copy');
 });
 
-test('the send copy states the live instant model — any amount, no approval lock', () => {
-  assert.ok(source.includes('instantly'), 'the send copy says it goes instantly');
-  assert.ok(source.includes('at any amount'), 'the send copy says any amount — no GH₵1,000 tier');
+test('the send copy states the manual-park model — reserved and queued, no approval lock', () => {
+  assert.ok(source.includes('reserved and queued for payment'), 'the send copy says the amount is reserved and queued');
   assert.ok(!source.includes('waits for admin approval'), 'no approval-lock copy on the send panel');
   assert.ok(!source.includes('Request sent to the admin'), 'no "sent to the admin" toast remains');
 });

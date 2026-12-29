@@ -10,17 +10,17 @@
  * actually crediting. This file seeds the four shapes that matter
  * against the REAL local Postgres and pins the reason each gets:
  *
- *   - processing with a Yebeck ref, old  -> "Awaiting provider answer"
+ *   - processing with a provider ref, old  -> "Awaiting provider answer"
  *   - processing with NO attempt row     -> "No provider reference"
  *   - manual_review + open review item   -> "Review: amount_mismatch …"
  *     (manual_review is NOT in the sweep's NON_TERMINAL set, so it
  *     must still surface here or it vanishes from every admin list)
  *   - processing 4 days old              -> in the list, isToday false
- *     (the pre-Yebeck leftover shape, e.g. the 2026-11-23 charge)
+ *     (the pre-One Wallet leftover shape, e.g. the 2026-11-23 charge)
  *   - processing 2 minutes old / succeeded -> NOT in the list
  *
  * DB-gated like the other real-Postgres files: skips cleanly when
- * no local DB is present. No live keys, no live Yebeck anywhere.
+ * no local DB is present. No live keys, no live gateway anywhere.
  */
 
 import { test, after } from 'node:test';
@@ -122,18 +122,18 @@ if (!DB_AVAILABLE) {
 
     const charge = async (kind: string, status: string, age: string, fee: number) => {
       const c = await pool.query(
-        `INSERT INTO charges (public_id, intent_id, merchant_id, mode, amount_minor, currency, status, akwapay_fee_minor, created_at)
+        `INSERT INTO charges (public_id, intent_id, merchant_id, mode, amount_minor, currency, status, kevpay_fee_minor, created_at)
          VALUES ($1, $2, $3, 'live', 10200, 'GHS', $4, $5, now() - $6::interval) RETURNING id`,
         [pid(kind), intentId, merchantId, status, fee, age],
       );
       return c.rows[0].id as string;
     };
 
-    // processing, 60 min old, WITH a Yebeck ref.
+    // processing, 60 min old, WITH a provider ref.
     const withRef = await charge('ref', 'processing', '60 minutes', 200);
     await pool.query(
       `INSERT INTO provider_attempts (charge_id, merchant_id, mode, provider_key, adapter_version, operation, provider_ref, outcome, started_at)
-       VALUES ($1, $2, 'live', 'yebeck', 'v1', 'collection', 'MVN-STUCK-TEST', 'ok', now())`,
+       VALUES ($1, $2, 'live', 'onewallet', 'v1', 'collection', 'OW-STUCK-TEST', 'ok', now())`,
       [withRef, merchantId],
     );
     // processing, 60 min old, NO attempt row at all.
@@ -142,14 +142,14 @@ if (!DB_AVAILABLE) {
     const manual = await charge('manual', 'manual_review', '30 minutes', 200);
     await pool.query(
       `INSERT INTO review_items (charge_id, merchant_id, mode, reason, detail, amount_minor, provider_key, provider_ref)
-       VALUES ($1, $2, 'live', 'amount_mismatch', 'expected 102, got 100', 10200, 'yebeck', 'MVN-STUCK-TEST')`,
+       VALUES ($1, $2, 'live', 'amount_mismatch', 'expected 102, got 100', 10200, 'onewallet', 'OW-STUCK-TEST')`,
       [manual, merchantId],
     );
-    // processing, 4 days old — the pre-Yebeck leftover shape.
+    // processing, 4 days old — the pre-One Wallet leftover shape.
     const old = await charge('old', 'processing', '4 days', 200);
     await pool.query(
       `INSERT INTO provider_attempts (charge_id, merchant_id, mode, provider_key, adapter_version, operation, provider_ref, outcome, started_at)
-       VALUES ($1, $2, 'live', 'yebeck', 'v1', 'collection', 'MVN-STUCK-OLD', 'ok', now())`,
+       VALUES ($1, $2, 'live', 'onewallet', 'v1', 'collection', 'OW-STUCK-OLD', 'ok', now())`,
       [old, merchantId],
     );
     // processing, 2 minutes old — under the 15-minute threshold.
@@ -173,7 +173,7 @@ if (!DB_AVAILABLE) {
     assert.equal(withRef.status, 'processing');
     assert.equal(withRef.isToday, true);
     assert.equal(withRef.hasRef, true);
-    assert.equal(withRef.providerKey, 'yebeck');
+    assert.equal(withRef.providerKey, 'onewallet');
     assert.equal(withRef.requestedMinor, 10000, 'requested = amount − pinned 2% fee');
     assert.match(withRef.reason, /Awaiting provider answer/);
 

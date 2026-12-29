@@ -46,8 +46,6 @@ services:
         sync: false
       - key: CORS_ORIGINS
         sync: false
-      # Yebeck callback token: adopted from Admin Settings when
-      # saved there; env is the fallback. One Wallet needs no
-      # token/secret (Ed25519-verified).
-      - key: YEBECK_CALLBACK_TOKEN
-        sync: false
+      # One Wallet: key admin-set in console, webhook Ed25519 tokenless.
+      - key: ONEWALLET_WEBHOOK
+        value: 'on'

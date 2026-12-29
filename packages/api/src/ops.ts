@@ -182,7 +182,7 @@ export async function handleOpsRoutes(
       }
       await deps.sql`
         UPDATE payouts
-        SET status = 'processing'::payout_status, provider_key = 'blupay', updated_at = now()
+        SET status = 'processing'::payout_status, provider_key = 'manual', updated_at = now()
         WHERE public_id = ${publicId} AND status = 'awaiting_code'::payout_status
       `;
       deps.log("info", "ops: payout transfer begun", { publicId });
@@ -259,7 +259,7 @@ export async function handleOpsRoutes(
           occurredAt: new Date(),
           amountMinor: BigInt(row.amount_minor),
           commissionMinor: BigInt(row.commission_minor),
-          providerKey: "blupay",
+          providerKey: "manual",
         }));
       } catch (err) {
         deps.log("error", "ops: completion ledger write failed", { publicId, error: String(err) });

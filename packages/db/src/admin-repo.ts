@@ -62,7 +62,7 @@ export interface MerchantSummary {
   payableMinor: bigint;
   liveCharges: number;
   /** Per-merchant collection-fee overrides (migration 015). NULL = global config. */
-  feeAkwaPayBpsOverride: number | null;
+  feeKevpayBpsOverride: number | null;
   feeReserveBpsOverride: number | null;
 }
 
@@ -120,7 +120,7 @@ export class AdminRepo {
     const searchDigits9 = searchDigits.length >= 9 ? searchDigits.slice(-9) : null;
     const rows = (await this.sql`
       SELECT m.id, m.public_id, m.legal_name, m.trading_name, m.status, m.created_at,
-             m.fee_akwapay_bps_override, m.fee_reserve_bps_override,
+             m.fee_kevpay_bps_override, m.fee_reserve_bps_override,
              COALESCE(d.uploaded, 0) AS uploaded,
              COALESCE(d.approved, 0) AS approved,
              COALESCE(b.payable, 0)::text AS payable,
@@ -172,8 +172,8 @@ export class AdminRepo {
       documentsApproved: Number(r.approved),
       payableMinor: BigInt(r.payable as string),
       liveCharges: Number(r.live_charges),
-      feeAkwaPayBpsOverride: r.fee_akwapay_bps_override === null || r.fee_akwapay_bps_override === undefined
-        ? null : Number(r.fee_akwapay_bps_override),
+      feeKevpayBpsOverride: r.fee_kevpay_bps_override === null || r.fee_kevpay_bps_override === undefined
+        ? null : Number(r.fee_kevpay_bps_override),
       feeReserveBpsOverride: r.fee_reserve_bps_override === null || r.fee_reserve_bps_override === undefined
         ? null : Number(r.fee_reserve_bps_override),
     }));
@@ -350,14 +350,14 @@ export class AdminRepo {
   async updateMerchantFees(
     idOrPublicId: string, adminId: string,
     fees: { feeBps: number | null; reserveBps?: number | null },
-  ): Promise<{ feeAkwaPayBpsOverride: number | null; feeReserveBpsOverride: number | null } | null> {
+  ): Promise<{ feeKevpayBpsOverride: number | null; feeReserveBpsOverride: number | null } | null> {
     const merchantId = await this.resolveMerchantId(idOrPublicId);
     if (!merchantId) return null;
     const rows = (await this.sql`
-      SELECT fee_akwapay_bps_override, fee_reserve_bps_override
+      SELECT fee_kevpay_bps_override, fee_reserve_bps_override
       FROM merchants WHERE id = ${merchantId}::uuid
     `) as unknown as Array<{
-      fee_akwapay_bps_override: number | null;
+      fee_kevpay_bps_override: number | null;
       fee_reserve_bps_override: number | null;
     }>;
     if (!rows.length) return null;
@@ -368,14 +368,14 @@ export class AdminRepo {
 
     await this.sql`
       UPDATE merchants
-      SET fee_akwapay_bps_override = ${nextFee}, fee_reserve_bps_override = ${nextReserve}
+      SET fee_kevpay_bps_override = ${nextFee}, fee_reserve_bps_override = ${nextReserve}
       WHERE id = ${merchantId}::uuid
     `;
     await this.audit(adminId, merchantId, "merchant.fees_updated", {
-      feekevPayBps: { from: before.fee_akwapay_bps_override, to: nextFee },
+      feekevPayBps: { from: before.fee_kevpay_bps_override, to: nextFee },
       feeReserveBps: { from: before.fee_reserve_bps_override, to: nextReserve },
     });
-    return { feeAkwaPayBpsOverride: nextFee, feeReserveBpsOverride: nextReserve };
+    return { feeKevpayBpsOverride: nextFee, feeReserveBpsOverride: nextReserve };
   }
 
   /* ---------------- applications ---------------- */
@@ -679,7 +679,7 @@ export class AdminRepo {
       netMinor: BigInt(r.net as string),
       currency: r.currency as string,
       status: r.status as PayoutStatus,
-      // The provider stamped on the row ('blupay' / 'mojopay' /
+      // The provider stamped on the row ('onewallet' / 'onewallet' /
       // 'manual' for a manual payout, null on rows that predate
       // the column) — the admin console tags manual rows from it.
       providerKey: (r.provider_key as string) ?? null,
@@ -755,14 +755,14 @@ export class AdminRepo {
         -- is what the customer paid (requested + the customer's 3%),
         -- and the 3% is BACKGROUND (owner order, 2026-11-27): it must
         -- never be added to any amount shown or credited on the
-        -- admin/merchant side. The pin (akwapay_fee_minor) holds the
+        -- admin/merchant side. The pin (kevpay_fee_minor) holds the
         -- booked customer fee, so requested = amount − pin — the same
         -- basis /v1/me/stats already uses. Unpinned legacy charges
         -- carry no pin and read unchanged. Ghana is GMT (UTC+0), so
         -- date_trunc('day', now()) IS Ghana midnight — no timezone
         -- conversion. GHS only: NGN charges exist too and must never
         -- be added to a cedi figure.
-        (SELECT COALESCE(SUM(amount_minor - COALESCE(akwapay_fee_minor, 0)), 0) FROM charges
+        (SELECT COALESCE(SUM(amount_minor - COALESCE(kevpay_fee_minor, 0)), 0) FROM charges
           WHERE mode = ${mode}::api_mode AND currency = 'GHS'
             AND status = 'succeeded'
             AND created_at >= date_trunc('day', now()))                               AS today_volume_minor,
@@ -824,14 +824,14 @@ export class AdminRepo {
    * resolves and must be visible here, or it vanishes from every
    * list the admin can see. Each row carries the one-line blocker
    * (`reason`) the admin acts on, and `isToday` so the owner can
-   * tell today's confirmed payments from the pre-Yebeck leftovers
-   * (e.g. the 2026-11-23 charge with no Yebeck reference, which can
+   * tell today's confirmed payments from the pre-One Wallet leftovers
+   * (e.g. the 2026-11-23 charge with no One Wallet reference, which can
    * never auto-resolve). Oldest first; capped at 20.
    */
   async listStuckCharges(mode: Mode, limit = 20): Promise<StuckChargeRow[]> {
     const rows = (await this.sql`
       SELECT c.public_id, c.status, c.amount_minor,
-             COALESCE(c.akwapay_fee_minor, 0) AS fee_minor, c.currency,
+             COALESCE(c.kevpay_fee_minor, 0) AS fee_minor, c.currency,
              c.created_at,
              EXTRACT(EPOCH FROM (now() - c.created_at)) / 60 AS age_minutes,
              (c.created_at >= date_trunc('day', now())) AS is_today,
@@ -871,12 +871,12 @@ export class AdminRepo {
           "In manual review with no open review item — check the worker log for the escalation line, then resolve by provider proof only.";
       } else if (!hasRef) {
         reason =
-          "No provider reference — the prompt was never sent or the ref was never stamped, so Yebeck cannot be asked about this charge.";
+          "No provider reference — the prompt was never sent or the ref was never stamped, so One Wallet cannot be asked about this charge.";
       } else if (status === "created") {
         reason = "Created, never initiated — no prompt sent, no debit possible.";
       } else {
         reason =
-          "Awaiting provider answer — Yebeck still returns unknown for this reference; the sweep keeps asking.";
+          "Awaiting provider answer — One Wallet still returns unknown for this reference; the sweep keeps asking.";
       }
       return {
         publicId: r.public_id as string,

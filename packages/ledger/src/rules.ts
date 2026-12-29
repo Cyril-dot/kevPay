@@ -157,15 +157,15 @@ export interface SettlementInput extends EventContext {
   /**
    * The provider send fee DEDUCTED FROM the amount, in pesewas,
    * already computed by the caller (the ledger records, it does not
-   * price). On the MojoPay rail this is the move-fee pass-through
-   * (MOJOPAY_MOVE_FEE_BPS of the sent amount — the cost of moving
-   * funds from MojoPay's collection wallet into the payout pot,
+   * price). On the the gateway rail this is the move-fee pass-through
+   * (ONEWALLET_MOVE_FEE_BPS of the sent amount — the cost of moving
+   * funds from the gateway's collection wallet into the payout pot,
    * passed through rather than absorbed by the platform, owner
    * correction 2026-10-20). The funding account is debited exactly
    * the entered amount; the provider sends net − this fee and the
    * recipient receives net − this fee; the fee itself is retained
    * in fee_revenue alongside any commission. Defaults to 0 — every
-   * BluPay entry ever written is byte-identical with it absent
+   * the gateway entry ever written is byte-identical with it absent
    * (and before 2026-10-20 the fee rode ON TOP: debit amount + fee,
    * recipient made whole — the owner rejected that model after a
    * merchant holding exactly the amount could not send it).
@@ -399,7 +399,7 @@ export function payoutAccountMove(input: PayoutAccountMoveInput): JournalEntryIn
  *     CR fee_revenue     commission + fee   our cut, taken at the payout
  *
  * The debit is always exactly the gross: a rail's provider send fee
- * (MojoPay only, today) comes out of what is sent, never on top
+ * (the gateway only, today) comes out of what is sent, never on top
  * (owner correction, 2026-10-20).
  *
  * The commission split mirrors payoutInitiated — the books show
@@ -436,7 +436,7 @@ export function payoutAccountDisbursed(input: SettlementInput): JournalEntryInpu
   }
 
   // The payout account is debited EXACTLY the disbursed amount.
-  // The provider send fee (MojoPay move-fee pass-through) is
+  // The provider send fee (the gateway move-fee pass-through) is
   // deducted from what leaves: gateway_float is credited net − fee
   // (what the recipient receives), and the retained amounts —
   // commission and send fee — fold into ONE fee_revenue line
@@ -525,7 +525,7 @@ export function payoutAccountDisbursementFailed(input: SettlementInput & { attem
  * the 5% is the merchant withdrawal commission; an admin taking
  * their own money from the float pays none), so nothing is ever
  * retained into fee_revenue on this path unless a provider send
- * fee is deducted — on Yebeck that fee is 0 in code. The rule
+ * fee is deducted — on One Wallet that fee is 0 in code. The rule
  * still takes the commission/send-fee inputs so the shape stays
  * generic, but the admin endpoint always passes 0 for both.
  *
@@ -539,7 +539,7 @@ export interface AdminWithdrawalInput {
   readonly amountMinor: bigint;
   /** Withdrawal commission, in pesewas, already computed — always 0 for admin withdrawals (no commission on this path). */
   readonly commissionMinor?: bigint;
-  /** The provider send fee deducted from the amount, already computed — 0 on Yebeck. */
+  /** The provider send fee deducted from the amount, already computed — 0 on One Wallet. */
   readonly providerSendFeeMinor?: bigint;
   readonly providerKey: string;
   readonly currency: Currency;
@@ -552,7 +552,7 @@ export interface AdminWithdrawalInput {
  *
  *   DR platform_equity  gross    the platform's own money leaves
  *     CR gateway_float  sent     what actually left to the recipient
- *     CR fee_revenue    retained only if a send fee was retained (never on Yebeck)
+ *     CR fee_revenue    retained only if a send fee was retained (never on One Wallet)
  *
  * The debit is exactly the gross the admin asked to withdraw; the
  * float decreases by the sent amount (net − send fee), which with

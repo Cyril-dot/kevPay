@@ -9,10 +9,10 @@
 --   charge           one attempt-group at collecting that intent. Usually one
 --                    per intent; more if the customer retries after a decline.
 --
---   provider_attempt one HTTP call to one gateway. A charge that failed over
---                    from Nalo to Flutterwave has two.
+--   provider_attempt one HTTP call to the gateway. A retried charge
+--                    has more than one.
 --
--- Splitting charge from attempt is what makes multi-gateway honest. The
+-- Splitting charge from attempt is what makes the audit trail honest. The
 -- merchant sees one payment; you see which rails carried it, what each one
 -- said, and how long each took. Collapsing them means a failover destroys the
 -- evidence of the first attempt, which is exactly the evidence you need when
@@ -95,7 +95,7 @@ CREATE TABLE charges (
 
   -- Fees resolved at capture. Nullable because the gateway's own fee is often
   -- unknown until their statement arrives — reconciliation trues it up.
-  akwapay_fee_minor  BIGINT,
+  kevpay_fee_minor  BIGINT,
   gateway_fee_minor  BIGINT,
   reserve_minor      BIGINT,
 

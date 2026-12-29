@@ -178,9 +178,9 @@ export interface DispatchablePayout {
   providerRef?: string | null;
   /**
    * The provider send fee charged ON TOP of this payout (migration
-   * 027), in minor units — on the MojoPay rail, the move-fee
+   * 027), in minor units — on the the gateway rail, the move-fee
    * pass-through debited from the funding account alongside the send.
-   * Null when none was charged (every BluPay row; MojoPay rows before
+   * Null when none was charged (every the gateway row; the gateway rows before
    * dispatch stamps it) or pre-migration.
    */
   providerFeeMinor: bigint | null;
@@ -269,8 +269,8 @@ export class PayoutRepo {
     merchantId: string,
   ): Promise<{ overrideBps: number | null; requestedBps: number | null }> {
     const [m] = (await this.sql`
-      SELECT fee_akwapay_bps_override FROM merchants WHERE id = ${merchantId}::uuid
-    `) as unknown as Array<{ fee_akwapay_bps_override: number | null }>;
+      SELECT fee_kevpay_bps_override FROM merchants WHERE id = ${merchantId}::uuid
+    `) as unknown as Array<{ fee_kevpay_bps_override: number | null }>;
 
     let requestedBps: number | null = null;
     try {
@@ -282,7 +282,7 @@ export class PayoutRepo {
       requestedBps = a?.requested_commission_bps ?? null;
     } catch { /* pre-migration-019 database — no request on file */ }
 
-    return { overrideBps: m?.fee_akwapay_bps_override ?? null, requestedBps };
+    return { overrideBps: m?.fee_kevpay_bps_override ?? null, requestedBps };
   }
 
   async setAutoWithdrawSettings(
@@ -497,7 +497,7 @@ export class PayoutRepo {
    * stamped on EVERY attempt (markProcessing + recordDispatchAttemptFailed),
    * so this counts distinct payouts attempted, not raw provider requests —
    * a payout retried three times today still counts once. That
-   * undercounts against BluPay's per-request daily quota, so the cap
+   * undercounts against the gateway's per-request daily quota, so the cap
    * is a soft guard, not an exact meter; the stop-on-429 sweep
    * behaviour is what catches the quota actually running out. Ghana
    * is UTC+0 year-round, so the caller passes a UTC-midnight date.
@@ -657,7 +657,7 @@ export class PayoutRepo {
    * 1) or refused transiently (429 / 5xx) — the row returns to
    * exactly the state it was in, due for the next sweep.
    *
-   * Yebeck takes no reference or idempotency key on a disbursement
+   * One Wallet takes no reference or idempotency key on a disbursement
    * (see the adapter header), so the claim is the only thing
    * stopping two sends: the gateway cannot dedupe for us. A
    * timed-out send is therefore never re-issued — the row goes to

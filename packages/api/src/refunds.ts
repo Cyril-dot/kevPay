@@ -1,39 +1,29 @@
 /**
- * Customer refunds (owner order, 2026-10-19).
+ * Customer refunds.
  *
  * Public half (mounted in server.ts before API-key auth):
  *   POST /v1/refunds/request        { provider_ref, phone, reason? }
  *   GET  /v1/refunds/status/:id     minimal status for the refund site
  *
- * A request is created ONLY when the BluPay reference and the phone
- * both match a SUCCEEDED charge (the phone is compared on its last 9
- * digits against the number that paid). The refund amount is the
- * requested basis — amount_minor minus the pinned customer fee —
- * the same figure the owner's manual wallet refunds use.
- *
- * Admin half (routes live in admin.ts, guarded by payouts.read /
- * payouts.approve): list, approve, reject. Approval CLAIMS the row
- * (pending → approved) before any money moves, so a double-click can
- * never send twice; the send itself rides the ACTIVE gateway
- * (makeGatewayRefundSender: BluPayChainCashout out of the BluPay
- * wallet, or MojoPayCashout out of the MojoPay payout wallet —
- * whichever rail the toggle has live at send time). A send the gateway accepted but did not
- * settle in the poll window leaves the row 'approved' with the
- * reason on it — a human re-checks before any re-send, never an
- * automatic retry.
+ * A request is created ONLY when the payment reference and the
+ * phone both match a SUCCEEDED charge. Admin approves/rejects;
+ * approval parks at 'approved' for manual admin payment (One
+ * Wallet payout destination is account-level) — Confirm paid /
+ * Reject-refund in the console, never a fake send.
  */
+
 
 import { randomBytes } from 'node:crypto';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 
-import {
-  BluPayChainCashout,
-  BluPayChainValidation,
-  type CashoutResult,
-  type MomoNetwork,
-} from '@kevpay/provider-blupay';
-import { MojoPayCashout, type MojoPayCashoutConfig } from '@kevpay/provider-mojopay';
 import { resolveGatewayKey } from '@kevpay/db';
+
+export interface CashoutResult {
+  ok: boolean;
+  pending?: boolean;
+  providerRef?: string;
+  detail?: string;
+}
 
 export interface RefundSender {
   sendRefund(input: {
@@ -53,62 +43,7 @@ export interface RefundSender {
   }): Promise<CashoutResult>;
 }
 
-/**
- * The production refund sender: resolves the account-holder name via
- * the chain validation leg (BluPay cashouts name-match), then sends
- * via the chain cashout leg. Name lookup failure degrades to
- * 'Customer' — BluPay's own checks still apply at the send.
- */
-export function makeBluPayRefundSender(cfg: { chainUrl: string; chainSeal: string }): RefundSender {
-  const cashout = new BluPayChainCashout(cfg);
-  const validation = new BluPayChainValidation(cfg);
-  return {
-    async sendRefund(input) {
-      let name = input.recipientName;
-      if (!name || name === 'Customer') {
-        const local = input.msisdn.startsWith('233') ? `0${input.msisdn.slice(3)}` : input.msisdn;
-        const prefix = local.slice(0, 3);
-        const network: MomoNetwork = ['020', '050'].includes(prefix)
-          ? 'TELECEL'
-          : ['026', '027', '056', '057'].includes(prefix)
-            ? 'AIRTELTIGO'
-            : 'MTN';
-        const looked = await validation.validateAccountHolder(network, local).catch(() => null);
-        if (looked && looked.ok && looked.name) name = looked.name;
-      }
-      return cashout.sendRefund({ ...input, recipientName: name });
-    },
-  };
-}
-
-/**
- * The MojoPay refund sender: a thin RefundSender over MojoPayCashout,
- * which carries the identical outcome contract (ok / failed /
- * pending-never-resent). MojoPay payouts do not name-match, so no
- * name resolution leg is needed.
- */
-export function makeMojoPayRefundSender(cfg: MojoPayCashoutConfig): RefundSender {
-  const cashout = new MojoPayCashout(cfg);
-  return {
-    async sendRefund(input) {
-      return cashout.sendRefund(input);
-    },
-  };
-}
-
-/**
- * The gateway-routing refund sender (owner order, 2026-10-19):
- * refund sends ride the ACTIVE gateway, resolved at SEND time by the
- * same rule as charges and disbursements — a configured per-sender
- * map keyed by provider, the routing rule (pin none here: active
- * gateway when its sender exists, else the default's sender, else
- * any configured sender), so a refund approved after a toggle flip
- * leaves on the rail that is live NOW.
- *
- * When NO sender is configured at all, main.ts passes null instead
- * and decideRefund parks the request at 'approved'
- * (sender_unavailable) exactly as before.
- */
+/** Refund sender routing: One Wallet only; no sender = manual park. */
 export function makeGatewayRefundSender(deps: {
   senders: Partial<Record<string, RefundSender>>;
   resolveActiveGatewayKey: () => Promise<string | null>;
@@ -124,7 +59,7 @@ export function makeGatewayRefundSender(deps: {
       });
       const sender = deps.senders[key] ?? Object.values(deps.senders)[0];
       if (!sender) {
-        return { ok: false, pending: false, detail: 'No refund sender is configured for any gateway' };
+        return { ok: false, pending: false, detail: 'Manual refund payment required — no automatic sender' };
       }
       return sender.sendRefund(input);
     },
@@ -187,7 +122,7 @@ export async function createRefundRequest(
 ): Promise<CreateRefundOutcome> {
   const matched = (await sql`
     SELECT c.id AS charge_id, c.public_id AS charge_public_id, c.merchant_id, c.mode::text AS mode,
-           c.amount_minor::text AS amount_minor, c.akwapay_fee_minor::text AS pin_minor,
+           c.amount_minor::text AS amount_minor, c.kevpay_fee_minor::text AS pin_minor,
            pi.customer_msisdn AS customer_msisdn
     FROM provider_attempts pa
     JOIN charges c ON c.id = pa.charge_id
@@ -336,15 +271,7 @@ export type DecideOutcome =
   | { outcome: 'sender_unavailable' }
   | { outcome: 'send_in_progress' };
 
-/**
- * The gateway reference for a refund, derived deterministically from
- * its public_id (`rfd_` + 16 hex chars): `KEVPAY` + the first 12
- * hex chars, uppercased — the same shape both cashouts mint
- * (BluPay `KEVPAY` + 12 alphanumerics, MojoPay the same). A
- * retry — or a second approver — replays the SAME reference, so the
- * gateway sees one refund, not two. The reference is a pure
- * function of the public_id: no database read, no randomness.
- */
+/** Deterministic refund reference from public_id — retries replay one refund. */
 export function refundReference(publicId: string): string {
   const hex = publicId.replace(/^rfd_/, '').slice(0, 12).toUpperCase();
   return `KEVPAY${hex.padEnd(12, '0')}`;
@@ -398,12 +325,12 @@ export async function decideRefund(
   // Approve: claim the row first (pending → approved) so a second
   // click can never reach the money call. An 'approved' row with no
   // refund_ref is the pending-settlement case: a human may re-try
-  // the send from here after verifying at BluPay.
+  // the manual send from here after verifying payment.
   //
   // SEND LEASE (migration 039) — the double-send block. The old
   // claim matched (pending) OR (approved AND refund_ref IS NULL),
   // so two admins approving at once BOTH matched and BOTH sent —
-  // and both cashouts minted a fresh random reference per call, so
+  // and senders minted a fresh random reference per call, so
   // the gateway saw two unrelated sends. The claim now also stamps
   // send_started_at and refuses a row whose send started less than
   // 5 minutes ago: the second approver gets 'send_in_progress'
@@ -479,21 +406,21 @@ export async function decideRefund(
   if (result.ok) {
     await sql`
       UPDATE refund_requests
-      SET status = 'sent', refund_ref = ${result.providerRef}, failure_reason = NULL, updated_at = now()
+      SET status = 'sent', refund_ref = ${result.providerRef ?? reference}, failure_reason = NULL, updated_at = now()
       WHERE public_id = ${input.publicId}
     `;
-    return { outcome: 'sent', refundRef: result.providerRef };
+    return { outcome: 'sent', refundRef: result.providerRef ?? reference };
   }
   if (result.pending) {
     await sql`
-      UPDATE refund_requests SET failure_reason = ${result.detail}, updated_at = now()
+      UPDATE refund_requests SET failure_reason = ${result.detail ?? 'refund send failed'}, updated_at = now()
       WHERE public_id = ${input.publicId}
     `;
-    return { outcome: 'pending_settlement', detail: result.detail };
+    return { outcome: 'pending_settlement', detail: result.detail ?? 'refund send failed' };
   }
   await sql`
-    UPDATE refund_requests SET status = 'failed', failure_reason = ${result.detail}, updated_at = now()
+    UPDATE refund_requests SET status = 'failed', failure_reason = ${result.detail ?? 'refund send failed'}, updated_at = now()
     WHERE public_id = ${input.publicId}
   `;
-  return { outcome: 'failed', detail: result.detail };
+  return { outcome: 'failed', detail: result.detail ?? 'refund send failed' };
 }

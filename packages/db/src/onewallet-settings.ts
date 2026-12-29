@@ -1,6 +1,6 @@
 /**
  * One Wallet gateway settings — the admin-set credentials store
- * (migration 043), mirroring yebeck-settings.ts.
+ * (onewallet_settings table).
  *
  * SINGLE ROW, ADMIN-SET. The One Wallet adapter is registered
  * from these stored credentials first, ONEWALLET_API_KEY env
@@ -21,13 +21,12 @@
  * exists — selected = active, disabled = honest 503, never a
  * silent substitution to another rail.
  *
- * MASKING + FAIL-SOFT reads: same rules as Yebeck — last four
+ * MASKING + FAIL-SOFT reads: last four
  * only on display, absent table/row reads as "not configured".
  */
 
 import type { NeonQueryFunction } from '@neondatabase/serverless';
 import type { Vault } from './vault.js';
-import { normalizeCallbackBaseUrl } from './yebeck-settings.js';
 
 type Sql = NeonQueryFunction<false, false>;
 
@@ -36,6 +35,14 @@ export const ONEWALLET_API_BASE_URL = 'https://www.onenwallet.com/v1';
 
 /** The tokenless ingress path One Wallet posts webhooks to. */
 export const ONEWALLET_WEBHOOK_PATH = '/provider/onewallet/callback';
+
+/** Collapse a callback base (or a full pasted webhook URL) to its host. */
+export function normalizeCallbackBaseUrl(raw: string): string {
+  const base = raw.replace(/\/+$/, '');
+  return base
+    .replace(/\/provider\/[^/]+\/callback(\/[^/]+)?$/, '')
+    .replace(/\/+$/, '');
+}
 
 export interface OneWalletStoredSettings {
   /** Decrypted key, or null when the row exists but no key was saved yet. */
@@ -69,7 +76,7 @@ async function readRow(sql: Sql): Promise<SettingsRow | null> {
     `) as unknown as Array<SettingsRow>;
     return rows[0] ?? null;
   } catch {
-    // Pre-migration 043: no table, no settings — not configured.
+    // No table yet: not configured.
     return null;
   }
 }

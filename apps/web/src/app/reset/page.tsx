@@ -21,7 +21,7 @@ export default function ResetPage() {
       sub="Resets are completed by our team, so an account is never handed over on an unverified request."
       aside={{
         quote:
-          "Failover is invisible to our customers. One prompt, they approve, done. Neither they nor we know which gateway carried it.",
+          "One direct prompt to the phone. They approve, done — no redirect, no second page.",
         name: "Efua Asante",
         role: "CTO, Nkwa Health",
       }}

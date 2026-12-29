@@ -8,10 +8,20 @@
     "src/**/*.ts"
   ],
   "references": [
-    { "path": "../api" },
-    { "path": "../db" },
-    { "path": "../ingress" },
-    { "path": "../queue" },
-    { "path": "../providers/onewallet" }
+    {
+      "path": "../api"
+    },
+    {
+      "path": "../db"
+    },
+    {
+      "path": "../ingress"
+    },
+    {
+      "path": "../queue"
+    },
+    {
+      "path": "../providers/onewallet"
+    }
   ]
 }

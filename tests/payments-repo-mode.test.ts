@@ -43,7 +43,7 @@ function row(publicId: string, mode: 'test' | 'live', status = 'processing') {
     created_at: new Date('2026-11-27T10:00:00Z').toISOString(),
     intent_public_id: `pi_${publicId}`,
     reference: `order-${publicId}`,
-    provider_key: 'yebeck',
+    provider_key: 'onewallet',
     provider_ref: `MVN-${publicId}`,
   };
 }

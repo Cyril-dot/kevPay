@@ -13,11 +13,6 @@
     "@kevpay/providers-contract": "*",
     "@kevpay/providers-shared": "*",
     "@kevpay/provider-mock": "*",
-    "@kevpay/provider-nalo": "*",
-    "@kevpay/provider-flutterwave": "*",
-    "@kevpay/provider-expresspay": "*",
-    "@kevpay/provider-rushpay": "*",
-    "@kevpay/provider-yebeck": "*",
     "@kevpay/provider-onewallet": "*"
   }
 }

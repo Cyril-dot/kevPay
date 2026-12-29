@@ -96,7 +96,7 @@ test('the balance comes from a live read, never a hardcoded figure', () => {
 });
 
 test('an unreadable balance shows unavailable and never a stale number', () => {
-  assert.ok(page.includes('Balance unavailable — could not reach Yebeck.'), 'the unavailable state is shown');
+  assert.ok(page.includes('Balance unavailable — could not reach the gateway.'), 'the unavailable state is shown');
   assert.ok(page.includes('setBalance("unavailable")'), 'a failed read clears the balance, even after an earlier success');
 });
 

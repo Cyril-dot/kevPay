@@ -1,4 +1,4 @@
--- AkwaPay identity & onboarding schema.
+-- KevPay identity & onboarding schema.
 --
 -- Covers the merchant-side journey: account → verification → keys → gateway
 -- connections. Everything here is what the merchant sees or owns.
@@ -129,26 +129,26 @@ CREATE TABLE kyb_documents (
 
 -- Two models, and a merchant can mix them per gateway:
 --
---   'platform'  AkwaPay's own gateway account carries the charge. Funds land in
---               AkwaPay's collection account and settle to the merchant on T+N.
+--   'platform'  KevPay's own gateway account carries the charge. Funds land in
+--               KevPay's collection account and settle to the merchant on T+N.
 --               This is aggregation + custody — a licensed activity in Ghana
 --               under Act 987. See the architecture doc §0.2.
 --
---   'byo'       The merchant's OWN gateway account carries the charge. AkwaPay
+--   'byo'       The merchant's OWN gateway account carries the charge. KevPay
 --               orchestrates, routes, retries and reconciles, but funds settle
---               from the gateway directly to the merchant. AkwaPay never holds
+--               from the gateway directly to the merchant. KevPay never holds
 --               customer money, which keeps this side of the product in
 --               Technical Service Provider territory.
 --
 -- Supporting both is deliberate. 'byo' merchants can go live without waiting on
 -- a licence, and it is also the honest answer for a large merchant who already
--- has better Nalo pricing than you could negotiate on their behalf.
+-- has better gateway pricing than you could negotiate on their behalf.
 CREATE TYPE connection_model AS ENUM ('platform', 'byo');
 
 CREATE TABLE gateway_connections (
   id             UUID PRIMARY KEY DEFAULT gen_random_uuid(),
   merchant_id    UUID NOT NULL REFERENCES merchants(id) ON DELETE CASCADE,
-  provider_key   TEXT NOT NULL,          -- 'nalo' | 'flutterwave' | 'expresspay'
+  provider_key   TEXT NOT NULL,          -- 'onewallet' (the only gateway)
   mode           api_mode NOT NULL,
   model          connection_model NOT NULL,
 

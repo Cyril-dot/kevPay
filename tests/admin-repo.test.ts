@@ -35,7 +35,7 @@ interface MerchantRow {
   /** MoMo number payouts go to (payouts.destination_account). */
   payoutNumber: string;
   status: string;
-  feeAkwaPayBpsOverride: number | null;
+  feeKevpayBpsOverride: number | null;
   feeReserveBpsOverride: number | null;
   sessionsRevoked: boolean;
 }
@@ -46,7 +46,7 @@ function fakeAdminSql() {
       publicId: PUBLIC_ID, legalName: 'Test Merchant', tradingName: 'Seven Up',
       email: 'ops@sevenup.example', ownerPhone: '233536064739',
       payoutNumber: '0551878331', status: 'active',
-      feeAkwaPayBpsOverride: null, feeReserveBpsOverride: null,
+      feeKevpayBpsOverride: null, feeReserveBpsOverride: null,
       sessionsRevoked: false,
     }],
   ]);
@@ -93,7 +93,7 @@ function fakeAdminSql() {
       return [{
         id: INTERNAL_ID, public_id: PUBLIC_ID, legal_name: m.legalName,
         trading_name: m.tradingName, status: m.status, created_at: '2026-11-11T00:00:00.000Z',
-        fee_akwapay_bps_override: m.feeAkwaPayBpsOverride,
+        fee_kevpay_bps_override: m.feeKevpayBpsOverride,
         fee_reserve_bps_override: m.feeReserveBpsOverride,
         uploaded: '0', approved: '0', payable: '0', live_charges: '0',
       }];
@@ -130,17 +130,17 @@ function fakeAdminSql() {
       if (m) m.status = 'active';
       return [];
     }
-    if (text.includes('SELECT fee_akwapay_bps_override')) {
+    if (text.includes('SELECT fee_kevpay_bps_override')) {
       const m = merchants.get(String(values[0]));
       return m ? [{
-        fee_akwapay_bps_override: m.feeAkwaPayBpsOverride,
+        fee_kevpay_bps_override: m.feeKevpayBpsOverride,
         fee_reserve_bps_override: m.feeReserveBpsOverride,
       }] : [];
     }
-    if (text.includes('SET fee_akwapay_bps_override')) {
+    if (text.includes('SET fee_kevpay_bps_override')) {
       const m = merchants.get(String(values[values.length - 1]));
       if (m) {
-        m.feeAkwaPayBpsOverride = values[0] as number | null;
+        m.feeKevpayBpsOverride = values[0] as number | null;
         m.feeReserveBpsOverride = values[1] as number | null;
       }
       return [];
@@ -210,8 +210,8 @@ test('fee overrides resolve the public_id too', async () => {
   const { sql, merchants } = fakeAdminSql();
   const repo = new AdminRepo(sql);
   const updated = await repo.updateMerchantFees(PUBLIC_ID, ADMIN_ID, { feeBps: 500 });
-  assert.deepEqual(updated, { feeAkwaPayBpsOverride: 500, feeReserveBpsOverride: null });
-  assert.equal(merchants.get(INTERNAL_ID)!.feeAkwaPayBpsOverride, 500);
+  assert.deepEqual(updated, { feeKevpayBpsOverride: 500, feeReserveBpsOverride: null });
+  assert.equal(merchants.get(INTERNAL_ID)!.feeKevpayBpsOverride, 500);
   assert.equal(await repo.updateMerchantFees('mch_doesnotexist', ADMIN_ID, { feeBps: 500 }), null);
 });
 

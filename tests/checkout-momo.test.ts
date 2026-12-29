@@ -58,7 +58,7 @@ function harness(chargeStatus: PaymentStatus, nextAction: unknown = { type: 'awa
           ok: false,
           error: {
             code: 'PROVIDER_ERROR',
-            message: `Yebeck reported the collection as failed at initiation: ${failReason}`,
+            message: `The provider reported the collection as failed at initiation: ${failReason}`,
             providerKey: 'mock', adapterVersion: 'v1', httpStatus: 201,
             raw: { reference: 'MOCK-1', status: 'failed', message: failReason },
           },
@@ -175,8 +175,8 @@ test('a created charge with no prompt yet may initiate', async () => {
   assert.equal(h.calls.initiate, 1);
 });
 
-test('a created charge with a stored yebeck_ready binding may initiate', async () => {
-  const h = harness('created', { type: 'yebeck_ready', phone: '0244123456', network: 'MTN', account_name: 'Ama Serwaa' });
+test('a created charge with a stored onewallet_ready binding may initiate', async () => {
+  const h = harness('created', { type: 'onewallet_ready', phone: '0244123456', network: 'MTN', account_name: 'Ama Serwaa' });
   await withServer(h, async (base) => {
     const res = await postMomo(base);
     assert.equal(res.status, 201);
@@ -236,20 +236,20 @@ test('GET /v1/checkout/:id with no pinned fee reports a zero fee, not a missing 
 
 test('a provider rejection at initiation is LOGGED with charge/intent ids and the attempt is RECORDED', async () => {
   // Regression for 2026-11-27: a GH₵10 ZentraPay deposit failed at
-  // initiation ("Yebeck reported the collection as failed at
+  // initiation ("the provider reported the collection as failed at
   // initiation: no reason given") and the api log showed NOTHING as
   // an error — the /momo handler returned the 402 silently and its
   // context carried recordAttempt: () => {}, so the provider's
   // request/response was discarded. A failed initiation must now
-  // leave a clear error line (charge + intent + Yebeck body) and a
+  // leave a clear error line (charge + intent + provider body) and a
   // provider_attempts row.
-  const h = harness('created', null, undefined, 'Yebeck said no');
+  const h = harness('created', null, undefined, 'provider said no');
   await withServer(h, async (base) => {
     const res = await postMomo(base);
     assert.equal(res.status, 402);
     const body = (await res.json()) as { error: { code: string; message: string } };
     assert.equal(body.error.code, 'payment_failed');
-    assert.match(body.error.message, /Yebeck said no/);
+    assert.match(body.error.message, /provider said no/);
   });
   assert.equal(h.calls.initiate, 1);
   // The attempt row was recorded through ctx.recordAttempt.
@@ -264,8 +264,8 @@ test('a provider rejection at initiation is LOGGED with charge/intent ids and th
   assert.equal(line!.fields?.chargeId, 'chg_test1');
   assert.equal(line!.fields?.intentId, 'pi_test1');
   assert.equal(line!.fields?.merchantId, MERCHANT_ID);
-  assert.match(String(line!.fields?.message), /Yebeck said no/);
-  assert.equal((line!.fields?.yebeckBody as { message?: string })?.message, 'Yebeck said no');
+  assert.match(String(line!.fields?.message), /provider said no/);
+  assert.equal((line!.fields?.providerBody as { message?: string })?.message, 'provider said no');
   // The phone is masked in the log, never in full.
   assert.equal(line!.fields?.phone, '024****456');
 });

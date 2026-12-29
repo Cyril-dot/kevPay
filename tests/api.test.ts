@@ -592,7 +592,7 @@ test('the response never names the gateway', async () => {
     const text = JSON.stringify(await res.json());
     // A merchant who learns their payment went via a particular gateway will
     // build on that, and then you cannot change gateways.
-    for (const leak of ['mock', 'nalo', 'flutterwave', 'expresspay']) {
+    for (const leak of ['mock', 'onewallet']) {
       assert.equal(text.toLowerCase().includes(leak), false, `response leaked "${leak}"`);
     }
   });

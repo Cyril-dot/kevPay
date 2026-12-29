@@ -11,8 +11,8 @@
 --   2. DISBURSE  — from the payout account the merchant sends money
 --                  straight to their MoMo. The disbursement is a
 --                  payouts row with source = 'payout_account', created
---                  already 'approved' (no admin approval queue — BluPay
---                  pays out instantly, so the old withdrawal rules,
+--                  already 'approved' (no admin approval queue on a
+--                  payouts-capable rail, so the old withdrawal rules,
 --                  including the T+1 maturity wait, do not apply), and
 --                  the dispatcher debits merchant_payout, not
 --                  merchant_payable, when it sends.

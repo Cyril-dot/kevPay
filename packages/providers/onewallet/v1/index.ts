@@ -600,13 +600,13 @@ export class OneWalletProviderV1 implements PaymentProvider {
 
   /* ---------------------------------------------------------------- *
    * Standalone helpers (non-contract, probed by name like
-   * Yebeck's): verify-number, account/balance, connection test.
+   * One Wallet's): verify-number, account/balance, connection test.
    * ---------------------------------------------------------------- */
 
   /**
    * POST /verify-number for a stated amount — the account-check
    * pattern. Arrow property: callers extract it unbound (the
-   * Yebeck lookupAccountName lesson).
+   * One Wallet lookupAccountName lesson).
    */
   verifyNumber = async (input: {
     phone: string;

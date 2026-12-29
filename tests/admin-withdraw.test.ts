@@ -8,7 +8,7 @@
  *     reversal, and the platform_equity chart entry;
  *   - the endpoint: validation, NO commission on the admin path
  *     (owner order, 2026-11-28 — the 5% is the merchant
- *     withdrawal commission, it never applies here; Yebeck send
+ *     withdrawal commission, it never applies here; the gateway send
  *     fee 0), the float check against provider truth,
  *     idempotency, the advisory-only name lookup, and the
  *     pre-migration 041 degradation;
@@ -53,7 +53,7 @@ test('a GH₵5,000 admin withdrawal debits platform equity gross, credits the fl
     payoutId: 'po_admin1',
     amountMinor: 500_000n,
     commissionMinor: 0n,
-    providerKey: 'yebeck',
+    providerKey: 'mock',
     currency: 'GHS',
     mode: 'live',
     occurredAt: new Date('2026-11-28T11:10:00Z'),
@@ -62,7 +62,7 @@ test('a GH₵5,000 admin withdrawal debits platform equity gross, credits the fl
   assert.equal(entry.idempotencyKey, 'payout_initiated:po_admin1');
   const fx = balanceEffects(entry);
   assert.equal(fx.get(key(ACCOUNT_CODES.PLATFORM_EQUITY)), -500_000n, 'the platform’s own money leaves, gross');
-  assert.equal(fx.get(key(ACCOUNT_CODES.GATEWAY_FLOAT, undefined, 'yebeck')), -500_000n, 'no commission: the float decreases by the full amount');
+  assert.equal(fx.get(key(ACCOUNT_CODES.GATEWAY_FLOAT, undefined, 'mock')), -500_000n, 'no commission: the float decreases by the full amount');
   assert.equal(fx.get(key(ACCOUNT_CODES.FEE_REVENUE)), undefined, 'nothing is retained as revenue on the admin path');
 });
 
@@ -72,7 +72,7 @@ test('a send fee comes out of the net, never on top of the debit', () => {
     amountMinor: 500_000n,
     commissionMinor: 0n,
     providerSendFeeMinor: 4_750n,
-    providerKey: 'yebeck',
+    providerKey: 'mock',
     currency: 'GHS',
     mode: 'live',
     occurredAt: new Date('2026-11-28T11:10:00Z'),
@@ -80,7 +80,7 @@ test('a send fee comes out of the net, never on top of the debit', () => {
   validateEntry(entry);
   const fx = balanceEffects(entry);
   assert.equal(fx.get(key(ACCOUNT_CODES.PLATFORM_EQUITY)), -500_000n);
-  assert.equal(fx.get(key(ACCOUNT_CODES.GATEWAY_FLOAT, undefined, 'yebeck')), -495_250n, 'net − send fee is what leaves');
+  assert.equal(fx.get(key(ACCOUNT_CODES.GATEWAY_FLOAT, undefined, 'mock')), -495_250n, 'net − send fee is what leaves');
   assert.equal(fx.get(key(ACCOUNT_CODES.FEE_REVENUE)), 4_750n, 'only the send fee is retained, never a commission');
 });
 
@@ -89,7 +89,7 @@ test('a failed admin withdrawal reverses exactly: float and equity restored, not
     payoutId: 'po_admin1',
     amountMinor: 500_000n,
     commissionMinor: 0n,
-    providerKey: 'yebeck',
+    providerKey: 'mock',
     currency: 'GHS',
     mode: 'live',
     occurredAt: new Date('2026-11-28T11:10:00Z'),
@@ -98,7 +98,7 @@ test('a failed admin withdrawal reverses exactly: float and equity restored, not
   validateEntry(entry);
   assert.equal(entry.idempotencyKey, 'payout_failed:po_admin1:0');
   const fx = balanceEffects(entry);
-  assert.equal(fx.get(key(ACCOUNT_CODES.GATEWAY_FLOAT, undefined, 'yebeck')), 500_000n);
+  assert.equal(fx.get(key(ACCOUNT_CODES.GATEWAY_FLOAT, undefined, 'mock')), 500_000n);
   assert.equal(fx.get(key(ACCOUNT_CODES.FEE_REVENUE)), undefined);
   assert.equal(fx.get(key(ACCOUNT_CODES.PLATFORM_EQUITY)), 500_000n);
 });
@@ -107,7 +107,7 @@ test('a commission that leaves nothing to send throws before any entry exists', 
   assert.throws(
     () => adminWithdrawalDisbursed({
       payoutId: 'po_admin3', amountMinor: 100n, commissionMinor: 100n,
-      providerKey: 'yebeck', currency: 'GHS', mode: 'live', occurredAt: new Date(),
+      providerKey: 'mock', currency: 'GHS', mode: 'live', occurredAt: new Date(),
     }),
     /leaves nothing to send/,
   );
@@ -160,7 +160,7 @@ function adminHarness(opts: {
       return [{ max_disbursement: '1000000' }];
     }
     if (q.includes('active_gateway')) {
-      return [{ active_gateway: 'yebeck' }];
+      return [{ active_gateway: 'onewallet' }];
     }
     if (q.includes('INSERT INTO payouts')) {
       if (state.migrationMissing) {
@@ -216,7 +216,7 @@ function adminHarness(opts: {
     async touch() {},
   };
   const provider = {
-    key: 'yebeck',
+    key: 'onewallet',
     capabilities: { payouts: opts.payoutsCapable ?? true },
     async getAvailableBalance() { return state.floatMajor; },
   };
@@ -234,7 +234,7 @@ function adminHarness(opts: {
     identity: {} as never,
     sql,
     secure: false,
-    providers: new Map([['yebeck', provider]]),
+    providers: new Map([['onewallet', provider]]),
     lookupAccountName: lookup as never,
     dispatchPayoutNow: dispatchPayoutNow as never,
     log: () => {},
@@ -298,9 +298,9 @@ test('GH₵5,000 admin withdrawal takes NO commission — net equals the amount 
     assert.equal(body.amount_minor, 500000, 'gross requested');
     assert.equal(body.commission_minor, 0, 'no commission on the admin path — the 5% is the merchant rate');
     assert.equal(body.commission_percent, 0);
-    assert.equal(body.provider_fee_minor, 0, 'Yebeck send fee is 0 in code — reported at settlement, never pre-deducted');
+    assert.equal(body.provider_fee_minor, 0, 'send fee is 0 in code — reported at settlement, never pre-deducted');
     assert.equal(body.net_minor, 500000, 'the ACTUAL amount withdrawn: net == gross, nothing taken');
-    assert.equal(body.provider, 'yebeck');
+    assert.equal(body.provider, 'onewallet');
     assert.equal(body.status, 'paid');
     assert.equal(body.provider_ref, 'MVN-TEST-001');
     assert.equal((body.destination as Record<string, unknown>).account, '233***213', 'masked in the response');
@@ -379,14 +379,19 @@ test('an unreadable float fails closed — nothing is sent', async () => {
   });
 });
 
-test('a rail without payouts capability refuses before any row exists', async () => {
+test('One Wallet payouts:false capability still allows the admin float withdrawal', async () => {
+  // The One Wallet adapter declares payouts:false (merchant
+  // disbursements must never dispatch to the account-level
+  // destination), but this endpoint IS that float withdrawal, so
+  // it is allowed through — the dispatcher has the matching
+  // admin_withdrawal exception.
   await withAdmin({ payoutsCapable: false }, async (base, h) => {
-    const { status, body } = await postWithdraw(base, {
+    const { status } = await postWithdraw(base, {
       amount_minor: 500000, account: '0248774213', network: 'MTN',
     });
-    assert.equal(status, 503);
-    assert.equal((body.error as Record<string, unknown>).code, 'gateway_unavailable');
-    assert.equal(h.calls.inserts, 0);
+    assert.equal(status, 201);
+    assert.equal(h.calls.inserts, 1);
+    assert.equal(h.calls.dispatches.length, 1);
   });
 });
 
@@ -481,14 +486,14 @@ test('a failed instant dispatch leaves the row approved for the sweep', async ()
 
 /* ------------------------------------------------------------------ *
  * Balance endpoint — GET /v1/admin/balance (owner order, 2026-11-28):
- * the Withdraw tab shows the LIVE Yebeck float beside the form.
+ * the Withdraw tab shows the LIVE gateway float beside the form.
  * ------------------------------------------------------------------ */
 
 test('GET /v1/admin/balance returns the live available balance in minor units', async () => {
   await withAdmin({ floatMajor: 14956.35 }, async (base) => {
     const { status, body } = await getBalance(base);
     assert.equal(status, 200);
-    assert.equal(body.provider, 'yebeck');
+    assert.equal(body.provider, 'onewallet');
     assert.equal(body.currency, 'GHS');
     assert.equal(body.available_minor, 1495635, 'the same float the withdrawal is checked against, in pesewas');
   });
@@ -638,7 +643,7 @@ function ok<T>(value: T): ProviderResult<T> {
 function stubAdminProvider(behavior: { initiate?: (req: { amount: { amount: bigint }; narration: string }) => ProviderResult<PayoutAck> } = {}) {
   const calls = { initiate: [] as Array<{ amount: { amount: bigint }; narration: string }> };
   const provider = {
-    key: 'yebeck',
+    key: 'mock',
     version: 'v1',
     capabilities: { payouts: true },
     async initiatePayout(req: { amount: { amount: bigint }; narration: string }) {
@@ -658,9 +663,9 @@ function adminDispatcher(
   return new PayoutDispatcher({
     payouts: payouts as PayoutRepoType,
     ledger: ledger as never,
-    providers: new Map([['yebeck', provider]]),
+    providers: new Map([['mock', provider]]),
     mode: 'all',
-    defaultProviderKey: 'yebeck',
+    defaultProviderKey: 'mock',
     log: () => {},
     dispatchIntervalMs: 0,
     dailyDispatchCap: 0,
@@ -685,7 +690,7 @@ function adminPayout(over: Partial<DispatchablePayout> = {}): DispatchablePayout
       bankCode: null,
       network: 'MTN',
     },
-    providerKey: 'yebeck',
+    providerKey: 'mock',
     status: 'approved',
     providerRef: null,
     providerFeeMinor: null,
@@ -717,7 +722,7 @@ test('an admin withdrawal dispatches the pinned net and debits platform equity, 
   );
   assert.deepEqual(
     [posting('gateway_float')?.direction, posting('gateway_float')?.amount, posting('gateway_float')?.account.scope],
-    ['credit', 500_000n, 'yebeck'],
+    ['credit', 500_000n, 'mock'],
   );
   assert.equal(posting('fee_revenue'), undefined, 'no commission is retained on the admin path');
   assert.equal(posting('merchant_payable'), undefined, 'no merchant account is touched');
@@ -806,7 +811,7 @@ test('the admin payouts list shows an admin withdrawal with null merchant fields
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const sql = (async () => [{
     id: 'row-1', public_id: 'po_admin1', amount: '500000', currency: 'GHS', status: 'paid',
-    commission: '0', net: '500000', provider_key: 'yebeck',
+    commission: '0', net: '500000', provider_key: 'mock',
     destination_kind: 'mobile_money', destination_account: '233248774213',
     destination_name: 'DANIEL ADDEI', destination_network: 'MTN',
     requested_at: '2026-11-28T11:10:00Z', failure_reason: null, source: 'admin_withdrawal',
