@@ -16,8 +16,7 @@
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { randomBytes } from 'node:crypto';
-import { neon } from '@neondatabase/serverless';
-import { AdminRepo } from '@kevpay/db';
+import { AdminRepo, createSqlClient } from '@kevpay/db';
 import { hashPassword } from '@kevpay/identity';
 
 function loadEnv(): void {
@@ -57,7 +56,7 @@ export async function seedAdmin(): Promise<void> {
     process.exit(1);
   }
 
-  const sql = neon(url);
+  const sql = createSqlClient({ databaseUrl: url });
   const admin = new AdminRepo(sql);
 
   const existing = (await sql`SELECT count(*)::int AS n FROM admin_users`) as unknown as Array<{ n: number }>;

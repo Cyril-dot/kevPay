@@ -19,8 +19,7 @@ import { resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 
-import { neon } from '@neondatabase/serverless';
-import { LedgerRepo, PaymentsRepo, calculateFees } from '@kevpay/db';
+import { LedgerRepo, PaymentsRepo, calculateFees, createSqlClient } from '@kevpay/db';
 import { RedisQueue, QUEUES } from '@kevpay/queue';
 import { createIngressServer } from '@kevpay/ingress';
 import { MockProviderV1 } from '@kevpay/provider-mock';
@@ -47,7 +46,7 @@ function ghs(minor: bigint): string {
 }
 
 export async function runE2E(databaseUrl: string): Promise<number> {
-  const sql = neon(databaseUrl);
+  const sql = createSqlClient({ databaseUrl });
   const ledger = new LedgerRepo(sql);
   const payments = new PaymentsRepo(sql);
   const queue = RedisQueue.fromEnv();

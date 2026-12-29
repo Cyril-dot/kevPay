@@ -14,8 +14,7 @@
 import { existsSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { resolve } from 'node:path';
-import { neon } from '@neondatabase/serverless';
-import { IdentityRepo, PaymentsRepo, WebhookRepo, AdminRepo, SessionRepo, LedgerRepo, PayoutRepo, Vault, DocumentStore, purgeExpiredDocuments, GATEWAY_FEE_BPS, getActiveGateway, resolveGatewayKey, migrate, directUrl, normalizeCallbackBaseUrl } from '@kevpay/db';
+import { IdentityRepo, PaymentsRepo, WebhookRepo, AdminRepo, SessionRepo, LedgerRepo, PayoutRepo, Vault, DocumentStore, purgeExpiredDocuments, GATEWAY_FEE_BPS, getActiveGateway, resolveGatewayKey, migrate, directUrl, normalizeCallbackBaseUrl, createSqlClient } from '@kevpay/db';
 import { mintApiKey, mintMerchantPublicId, hashPassword } from '@kevpay/identity';
 import { checkoutBaseUrl, servicePublicBaseUrl, derivedOpsToken } from './env-derive.js';
 import { makeCheckoutRechecker, type RecheckOutcome } from './checkout-recheck.js';
@@ -49,7 +48,7 @@ function requireDatabaseUrl(): string {
 
 export async function seed(): Promise<void> {
   loadEnv();
-  const sql = neon(requireDatabaseUrl());
+  const sql = createSqlClient({ databaseUrl: requireDatabaseUrl() });
   const identity = new IdentityRepo(sql);
 
   const publicId = mintMerchantPublicId();
@@ -152,7 +151,7 @@ async function autoMigrate(): Promise<MigrationStatus> {
     const detail = (err as Error).message || (err as Error).name || String(err);
     console.error(
       'auto-migrate: AUTOMATIC MIGRATION FAILED — the server is still booting, but pending migrations were NOT applied. ' +
-        'Run `npm run migrate` by hand and check the error. ' +
+        'It retries automatically on next boot/redeploy. ' +
         `Error: ${detail}`,
     );
     return 'failed';
@@ -199,7 +198,7 @@ export async function createApiRuntime(opts: {
   mode?: 'test' | 'live';
 } = {}): Promise<ApiRuntime> {
   loadEnv();
-  const sql = neon(requireDatabaseUrl());
+  const sql = createSqlClient({ databaseUrl: requireDatabaseUrl() });
   const mode = resolveMode(opts.mode);
 
   const migrationStatus = await autoMigrate();

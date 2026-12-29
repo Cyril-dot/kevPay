@@ -79,12 +79,11 @@
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { createServer } from 'node:http';
-import { neon } from '@neondatabase/serverless';
 import { RedisQueue } from '@kevpay/queue';
 import { createIngressServer, callbackTokensFromEnv } from '@kevpay/ingress';
 import { buildProviders, describeProviders, ensureOneWalletProvider, makeChargeResolutionHandler } from '@kevpay/api';
 import { createOneWalletWebhookVerifier } from '@kevpay/provider-onewallet';
-import { Vault } from '@kevpay/db';
+import { Vault, createSqlClient } from '@kevpay/db';
 import { startEmbeddedWorker } from './embedded-worker.js';
 
 function loadEnv(): void {
@@ -153,7 +152,7 @@ export async function main(): Promise<void> {
     process.exit(1);
   }
 
-  const sql = neon(databaseUrl);
+  const sql = createSqlClient({ databaseUrl });
 
   // The same registry the API uses. The worker must be able to verify and
   // re-query every gateway that could send us a callback, so a provider

@@ -39,6 +39,72 @@ export interface DbConfig {
  * `fetchConnectionCache` is on by default in driver v1+; setting it explicitly
  * documents the intent and survives a future default change.
  */
+/**
+ * kevPay lives in its OWN Postgres schema, never `public`.
+ *
+ * 2026-12-29 live failure: kevPay was deployed against the same Neon
+ * database FastPay already used. FastPay's incompatible
+ * `public.merchants` made migration 001 die ("relation merchants
+ * already exists") and every kevPay table stayed missing. Sharing a
+ * database must be safe, and FastPay data must never be touched, so
+ * EVERY kevPay query runs with `search_path = kevpay, public`
+ * (public second only so extensions like pgcrypto still resolve).
+ *
+ * The Neon HTTP transport has no session, so a bare
+ * `SET search_path` would be gone by the next query. Instead each
+ * statement is wrapped in a one-statement transaction prefixed with
+ * `SET LOCAL search_path` — atomic, pooler-proof, and invisible to
+ * callers (results/indices are preserved, see below).
+ */
+export const KEVPAY_SCHEMA = 'kevpay';
+export const KEVPAY_SEARCH_PATH = 'kevpay, public';
+
+type AnySql = NeonQueryFunction<false, false>;
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+type AnyQuery = any;
+
+const WRAPPED = Symbol.for('kevpay.wrappedQuery');
+
+function unwrap(q: AnyQuery): AnyQuery {
+  return q?.[WRAPPED] ?? q;
+}
+
+/** Wrap a raw neon() client so every statement hits the kevpay schema. */
+export function withKevpaySchema(raw: AnySql): AnySql {
+  const setLocal = (): AnyQuery => raw`SET LOCAL search_path TO kevpay, public`;
+
+  const wrapQuery = (q: AnyQuery): AnyQuery => {
+    const p = (raw.transaction([setLocal(), q]) as Promise<unknown[]>).then((r) => r[1]);
+    // Keep the original query reachable: statements built here are
+    // handed to sql.transaction([...]) by the repos (ledger,
+    // payments), which must run the bare statement inside ITS
+    // transaction — not nest ours. queryData is preserved for the
+    // driver's own composition paths.
+    return Object.assign(p, { queryData: q?.queryData, [WRAPPED]: q });
+  };
+
+  const fn = ((strings: TemplateStringsArray, ...values: unknown[]) =>
+    wrapQuery((raw as AnyQuery)(strings, ...values))) as AnyQuery;
+
+  fn.query = (text: string, params?: unknown[], opts?: unknown) =>
+    wrapQuery((raw as AnyQuery).query(text, params, opts));
+
+  fn.transaction = (queriesOrFn: AnyQuery, opts?: unknown) => {
+    if (typeof queriesOrFn === 'function') {
+      return (raw as AnyQuery)
+        .transaction((txn: AnyQuery) => [txn`SET LOCAL search_path TO kevpay, public`, ...queriesOrFn(txn).map(unwrap)], opts)
+        .then((r: unknown[]) => r.slice(1));
+    }
+    // Slice the SET LOCAL result off so caller indices are unchanged
+    // (ledger-repo reads results[accountStatements.length]).
+    return (raw as AnyQuery)
+      .transaction([setLocal(), ...queriesOrFn.map(unwrap)], opts)
+      .then((r: unknown[]) => r.slice(1));
+  };
+
+  return fn as AnySql;
+}
+
 export function createSqlClient(cfg: DbConfig): NeonQueryFunction<false, false> {
   if (!cfg.databaseUrl) throw new Error('DATABASE_URL is not set');
 
@@ -50,7 +116,7 @@ export function createSqlClient(cfg: DbConfig): NeonQueryFunction<false, false> 
     console.warn('[db] DATABASE_URL is not a pooled Neon endpoint. Expect connection exhaustion under load.');
   }
 
-  return neon(cfg.databaseUrl);
+  return withKevpaySchema(neon(cfg.databaseUrl));
 }
 
 /**
@@ -64,7 +130,8 @@ export function createSqlClient(cfg: DbConfig): NeonQueryFunction<false, false> 
  */
 export function createPool(cfg: DbConfig): Pool {
   const url = cfg.directUrl ?? cfg.databaseUrl;
-  return new Pool({ connectionString: url });
+  // Startup search_path: every pooled session lands in kevpay first.
+  return new Pool({ connectionString: url, options: `-c search_path=${KEVPAY_SEARCH_PATH}` });
 }
 
 /**

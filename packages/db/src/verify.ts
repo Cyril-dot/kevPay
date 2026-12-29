@@ -12,7 +12,7 @@
  *   npm run verify
  */
 
-import { neon } from '@neondatabase/serverless';
+import { createSqlClient } from './client.js';
 import { randomUUID } from 'node:crypto';
 import { LedgerRepo } from './ledger-repo.js';
 import { collectionSucceeded, payoutInitiated, ACCOUNT_CODES, type EventContext } from '@kevpay/ledger';
@@ -47,13 +47,13 @@ function check(label: string, ok: boolean, detail = ''): void {
 }
 
 export async function verify(databaseUrl: string): Promise<number> {
-  const sql = neon(databaseUrl);
+  const sql = createSqlClient({ databaseUrl });
   const repo = new LedgerRepo(sql);
 
   console.log('\n[1] Schema\n');
 
   const tables = (await sql`
-    SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename
+    SELECT tablename FROM pg_tables WHERE schemaname = 'kevpay' ORDER BY tablename
   `) as unknown as Array<{ tablename: string }>;
   const names = tables.map((t) => t.tablename);
 

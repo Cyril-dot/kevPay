@@ -45,8 +45,7 @@
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { randomUUID } from 'node:crypto';
-import { neon } from '@neondatabase/serverless';
-import { LedgerRepo } from '@kevpay/db';
+import { LedgerRepo, createSqlClient } from '@kevpay/db';
 import { payoutInitiated } from '@kevpay/ledger';
 import { ACCOUNT_CODES } from '@kevpay/ledger';
 
@@ -72,7 +71,7 @@ async function main(): Promise<void> {
     ? 'DRY RUN — no ledger entries will be written.\nRe-run with --apply to apply.\n'
     : 'LIVE RUN — ledger entries will be written.\n');
 
-  const sql = neon(databaseUrl);
+  const sql = createSqlClient({ databaseUrl });
   const ledger = new LedgerRepo(sql as never);
 
   // Fetch payouts missing their ledger entry, plus current merchant_payable balance

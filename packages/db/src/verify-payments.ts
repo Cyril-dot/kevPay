@@ -14,7 +14,7 @@
  *   npm run verify:payments
  */
 
-import { neon } from '@neondatabase/serverless';
+import { createSqlClient } from './client.js';
 import { randomUUID } from 'node:crypto';
 import { pooledUrl, describeConnection } from './env.js';
 
@@ -28,12 +28,12 @@ function check(label: string, ok: boolean, detail = ''): void {
 const MERCHANT_ID = '00000000-0000-4000-8000-00000000ac01';
 
 export async function verifyPayments(databaseUrl: string): Promise<number> {
-  const sql = neon(databaseUrl);
+  const sql = createSqlClient({ databaseUrl });
 
   console.log('\n[1] Schema\n');
 
   const tables = (await sql`
-    SELECT tablename FROM pg_tables WHERE schemaname = 'public'
+    SELECT tablename FROM pg_tables WHERE schemaname = 'kevpay'
   `) as unknown as Array<{ tablename: string }>;
   const names = tables.map((t) => t.tablename);
 

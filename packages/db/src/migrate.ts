@@ -38,8 +38,13 @@ const MIGRATIONS_DIR = join(dirname(fileURLToPath(import.meta.url)), '..', 'migr
  */
 const MIGRATION_LOCK_KEY = 0x414b5741;
 
+// kevPay tables live in the kevpay schema ONLY (2026-12-29: sharing
+// a Neon DB with FastPay killed migration 001 on its public.merchants).
+// Qualified explicitly — a failed pre-schema boot may already have
+// left an empty public.schema_migrations behind; never read/write it.
 const BOOTSTRAP = `
-CREATE TABLE IF NOT EXISTS schema_migrations (
+CREATE SCHEMA IF NOT EXISTS kevpay;
+CREATE TABLE IF NOT EXISTS kevpay.schema_migrations (
   filename    TEXT PRIMARY KEY,
   checksum    TEXT NOT NULL,
   applied_at  TIMESTAMPTZ NOT NULL DEFAULT now()
@@ -56,7 +61,7 @@ export async function migrate(opts: { directUrl: string; dryRun?: boolean } = { 
     );
   }
 
-  const pool = new Pool({ connectionString: url });
+  const pool = new Pool({ connectionString: url, options: '-c search_path=kevpay,public' });
   const client = await pool.connect();
   let lockHeld = false;
 
@@ -73,10 +78,13 @@ export async function migrate(opts: { directUrl: string; dryRun?: boolean } = { 
     lockHeld = true;
 
     await client.query(BOOTSTRAP);
+    // Session search_path for every migration statement below: DDL
+    // creates in kevpay, extensions still resolve from public.
+    await client.query('SET search_path TO kevpay, public');
 
     const files = (await readdir(MIGRATIONS_DIR)).filter((f) => f.endsWith('.sql')).sort();
     const { rows: applied } = await client.query<{ filename: string; checksum: string }>(
-      'SELECT filename, checksum FROM schema_migrations',
+      'SELECT filename, checksum FROM kevpay.schema_migrations',
     );
     const appliedMap = new Map(applied.map((r) => [r.filename, r.checksum]));
 
@@ -109,7 +117,7 @@ export async function migrate(opts: { directUrl: string; dryRun?: boolean } = { 
       await client.query('BEGIN');
       try {
         await client.query(sqlText);
-        await client.query('INSERT INTO schema_migrations (filename, checksum) VALUES ($1, $2)', [file, checksum]);
+        await client.query('INSERT INTO kevpay.schema_migrations (filename, checksum) VALUES ($1, $2)', [file, checksum]);
         await client.query('COMMIT');
       } catch (err) {
         await client.query('ROLLBACK');
