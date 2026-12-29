@@ -17,10 +17,9 @@ import { resolveWithdrawalCommissionBps } from '@kevpay/db';
 /**
  * Ghana (Africa/Accra) has run UTC+0 year-round since abolishing DST decades
  * ago, so "10pm Accra time" and "22:00 UTC" are the same instant with no
- * timezone-conversion step needed. `cutoffHourUtc` is still a parameter, not
- * a hardcoded 22, in case kevPay ever operates in a second timezone or the
- * business wants a different cutoff — see AUTO_WITHDRAWAL_CUTOFF_HOUR_UTC in
- * .env.example.
+ * timezone-conversion step needed. `cutoffHourUtc` stays a parameter
+ * of this pure function; the platform value is hardcoded to 22 in
+ * autoWithdrawConfig() below (minimal-env backend — no env var).
  */
 export function nextPayoutCutoff(now: Date, cutoffHourUtc: number): Date {
   // The NEXT nightly cutoff: today's, if it is still ahead, otherwise
@@ -111,15 +110,18 @@ export async function queueAutoWithdrawalOnSuccess(
   }
 }
 
-/** Reads AUTO_WITHDRAWAL_* from the environment. Returns null (feature off) if the provider key isn't set. */
-export function autoWithdrawConfigFromEnv(env: NodeJS.ProcessEnv = process.env): AutoWithdrawConfig {
+/**
+ * The platform auto-withdrawal config — hardcoded (minimal-env
+ * backend): nightly cutoff 22:00 UTC, no commission cap. The
+ * commission RATE is resolved per merchant at queue time, never
+ * from env.
+ */
+export function autoWithdrawConfig(): AutoWithdrawConfig {
   return {
-    cutoffHourUtc: Number(env.AUTO_WITHDRAWAL_CUTOFF_HOUR_UTC ?? 22),
-    commission: {
-      // The cap stays an env-configured platform-wide safety ceiling.
-      // The rate is NOT read from env anymore (FEE_WITHDRAWAL_BPS is
-      // retired): it is resolved per merchant at queue time.
-      capMinor: env.FEE_WITHDRAWAL_CAP_MINOR ? BigInt(env.FEE_WITHDRAWAL_CAP_MINOR) : null,
-    },
+    cutoffHourUtc: 22,
+    commission: { capMinor: null },
   };
 }
+
+/** Back-compat alias (older callers/tests); reads no env anymore. */
+export const autoWithdrawConfigFromEnv = autoWithdrawConfig;

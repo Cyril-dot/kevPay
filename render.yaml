@@ -1,16 +1,14 @@
 # kevPay backend on Render — ONE web service: API + webhook ingress
-# + worker in one process, one port (owner order 2026-12-29, like
-# PrimeMarket/FastPay). There is no separate ingress or worker
-# service. Web is NOT here: it deploys on Vercel (Root Directory
-# apps/web, env KEVPAY_API_URL = this service's URL).
-# Postgres = Neon (DATABASE_URL), Redis = Upstash — both external,
-# set as env vars in the Render dashboard, never in this file.
-# Migrations auto-run on boot (AUTO_MIGRATE unset = on;
-# AUTO_MIGRATE=false is the manual escape hatch). No manual SQL.
-# ONE instance only: worker sweeps assume a single scheduler —
-# do not scale numInstances and do not add a standalone worker.
-# First admin, once, from a shell with DATABASE_URL set:
-#   npm run seed:admin -- you@example.com "Your Name"
+# + worker in one process, one port. There is no separate ingress
+# or worker service. Web is NOT here: it deploys on Vercel with one
+# env var, KEVPAY_API_URL = this service's URL.
+# Postgres = Neon, Redis = Upstash — both external. Env below is
+# the whole list; real values in the Render dashboard, never here.
+# Gateway + identity keys are admin-set in the console, never env.
+# Migrations auto-run on boot. No manual SQL.
+# ONE instance only: worker sweeps assume a single scheduler — do
+# not scale numInstances and do not add a standalone worker.
+# First admin is seeded from ADMIN_EMAIL + ADMIN_PASSWORD on boot.
 services:
   - type: web
     name: kevpay
@@ -20,12 +18,6 @@ services:
     numInstances: 1
     healthCheckPath: /health/ready
     envVars:
-      - key: NODE_ENV
-        value: production
-      - key: KEVPAY_MODE
-        value: live
-      # Worker runs in-process by default. Never set
-      # WORKER_IN_API=false in production (dev escape hatch only).
       - key: DATABASE_URL
         sync: false
       - key: DIRECT_DATABASE_URL
@@ -36,16 +28,11 @@ services:
         sync: false
       - key: CREDENTIAL_VAULT_KEY
         sync: false
-      # Public origin of THIS service — gateway callback URLs
-      # point here (ingress is on the same port as the API).
-      - key: PUBLIC_CALLBACK_BASE_URL
+      - key: ADMIN_EMAIL
         sync: false
-      - key: CHECKOUT_BASE_URL
+      - key: ADMIN_PASSWORD
         sync: false
-      - key: FRONTEND_URL
+      - key: CORS_ORIGIN
         sync: false
-      - key: CORS_ORIGINS
-        sync: false
-      # One Wallet: key admin-set in console, webhook Ed25519 tokenless.
-      - key: ONEWALLET_WEBHOOK
-        value: 'on'
+      - key: PORT
+        value: '3000'

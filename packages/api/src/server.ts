@@ -38,6 +38,8 @@ import type { PaymentProvider, ProviderContext } from '@kevpay/providers-contrac
 import { money, toDecimalString } from '@kevpay/providers-contract';
 import { maskPhone, redact } from '@kevpay/providers-shared';
 import { ensureOneWalletProvider } from './providers.js';
+import { frontendOrigins, checkoutBaseUrl } from './env-derive.js';
+export { frontendOrigins, checkoutBaseUrl, servicePublicBaseUrl, derivedOpsToken, derivedStatsToken } from './env-derive.js';
 
 const MAX_BODY_BYTES = 64 * 1024;
 
@@ -58,24 +60,10 @@ const LOOKUP_DEADLINE_MS = 2_500;
  * Only exact frontend origins ever get credentials. Anything
  * else keeps the old `*` (no credentials) behaviour — the
  * public checkout routes are called without cookies and must
- * work from any page that hosts them. The allowlist is
- * env-driven, never a baked-in placeholder domain:
- * FRONTEND_URL (one origin) and/or CORS_ORIGINS (comma-
- * separated origins) on the API host, plus local dev always.
- * Read per request so a host env change needs no code change.
+ * work from any page that hosts them. The allowlist is the ONE
+ * frontend env var: CORS_ORIGIN (see env-derive.ts), plus local
+ * dev always. Read per request.
  * ------------------------------------------------------------------ */
-/** Exported for the combined service gateway (CSRF origin guard). */
-export function frontendOrigins(): Set<string> {
-  const origins = new Set(['http://localhost:3000', 'http://localhost:3002']);
-  for (const raw of [process.env.FRONTEND_URL, process.env.CORS_ORIGINS]) {
-    for (const part of (raw ?? '').split(',')) {
-      const origin = part.trim().replace(/\/+$/, '');
-      if (origin) origins.add(origin);
-    }
-  }
-  return origins;
-}
-
 /**
  * Routes that read the session cookie (login, logout, the
  * cookie-authenticated dashboard at /v1/me/*, the admin console,
@@ -128,11 +116,10 @@ export interface ApiConfig {
   readonly defaultProviderKey: string;
   readonly callbackBaseUrl: string;
   /**
-   * The mode this process booted in (resolveMode() in main.ts:
-   * 'live' only when KEVPAY_MODE=live is set, else 'test').
-   * Surfaced on GET /version so the live mode can be checked
-   * without Railway logs. Optional for host compatibility — absent
-   * reads as 'test', the same default resolveMode() applies.
+   * The mode this process booted in — hardcoded 'live' in the
+   * service runtime (minimal-env backend, no KEVPAY_MODE); tests
+   * inject 'test' explicitly. Surfaced on GET /version. Absent
+   * reads as 'live', the runtime default.
    */
   readonly mode?: Mode;
   /**
@@ -329,11 +316,10 @@ async function route(
     return send(res, 200, {
       status: 'ok',
       commit: process.env.RAILWAY_GIT_COMMIT_SHA ?? process.env.VERCEL_GIT_COMMIT_SHA ?? process.env.GIT_COMMIT_SHA ?? 'unknown',
-      // The mode the API booted in (2026-11-27): 'test' unless
-      // KEVPAY_MODE=live is set on the host. The worker sweeps
-      // both modes regardless, but this is the number to check when
-      // anything else behaves mode-scoped.
-      mode: cfg.mode ?? 'test',
+      // The mode the API booted in: 'live' hardcoded in the
+      // service runtime; tests inject 'test'. The worker sweeps
+      // both modes regardless.
+      mode: cfg.mode ?? 'live',
       checkoutRecheck: recheckEnabled ? 'enabled' : 'disabled',
       degraded: !recheckEnabled,
     });
@@ -1417,7 +1403,7 @@ export async function executeCreateIntent(
               ...(ownIntent && inFlight.intentClientSecret
                 ? {
                     client_secret: inFlight.intentClientSecret,
-                    checkout_url: `${process.env.CHECKOUT_BASE_URL ?? 'http://localhost:3002'}/checkout/${inFlight.intentPublicId}?cs=${inFlight.intentClientSecret}`,
+                    checkout_url: `${checkoutBaseUrl()}/checkout/${inFlight.intentPublicId}?cs=${inFlight.intentClientSecret}`,
                   }
                 : {}),
             },
@@ -1558,7 +1544,7 @@ export async function executeCreateIntent(
         // through the gateway will build on that.
         next_action: null,
         client_secret: created.clientSecret,
-        checkout_url: `${process.env.CHECKOUT_BASE_URL ?? 'http://localhost:3002'}/checkout/${created.intentPublicId}?cs=${created.clientSecret}`,
+        checkout_url: `${checkoutBaseUrl()}/checkout/${created.intentPublicId}?cs=${created.clientSecret}`,
         created_at: new Date().toISOString(),
       };
       await cfg.identity.completeIdempotencyKey(ctx.merchantId, idempotencyKey, ctx.mode, 201, deferredResponse);
@@ -1692,7 +1678,7 @@ export async function executeCreateIntent(
       // through the gateway will build on that.
       next_action: ack.value.nextAction,
       client_secret: created.clientSecret,
-      checkout_url: `${process.env.CHECKOUT_BASE_URL ?? 'http://localhost:3002'}/checkout/${created.intentPublicId}?cs=${created.clientSecret}`,
+      checkout_url: `${checkoutBaseUrl()}/checkout/${created.intentPublicId}?cs=${created.clientSecret}`,
       created_at: new Date().toISOString(),
     };
 

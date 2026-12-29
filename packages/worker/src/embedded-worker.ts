@@ -5,7 +5,7 @@ import { StatusPoller } from './status-poller.js';
 import { ReconciliationSweep } from './reconciliation-sweep.js';
 import { WebhookSender } from './webhook-sender.js';
 import { PayoutDispatcher } from './payout-dispatcher.js';
-import { autoWithdrawConfigFromEnv } from './auto-withdrawal.js';
+import { autoWithdrawConfig } from './auto-withdrawal.js';
 
 /**
  * The worker loop, startable from inside another process.
@@ -52,8 +52,8 @@ import { autoWithdrawConfigFromEnv } from './auto-withdrawal.js';
  * ONE combined service (packages/service: API + ingress + this worker in
  * one process, owner order 2026-12-29) running ONE instance — sweeps assume
  * a single scheduler, so do not run a standalone worker alongside it and do
- * not scale replicas without a leader lock. WORKER_IN_API=false is the dev
- * escape hatch, not a production topology.
+ * not scale replicas without a leader lock. The worker always runs
+ * inside the combined service (opts injection disables it in tests).
  *
  * ─────────────────────────────────────────────────────────────────────────────
  * ONLY THE DOORBELL CONSUMER NEEDS REDIS (2026-10-08)
@@ -75,30 +75,25 @@ const IDLE_POLL_MS = 1_000;
 const BUSY_POLL_MS = 50;
 const RECOVER_EVERY_MS = 60_000;
 /**
- * TEMPORARY (2026-11-09, the gateway 403 storm): the status-poller sweep ran
- * every 15s and, with the day's backlog of unresolved charges, was asking
- * the gateway a few times a second — which only feeds any throttling and burns
- * the Cloudflare quota. 2 minutes for the evening; REVERT to 15_000 once
- * the gateway confirms the block is lifted. Overridable via
- * POLL_SWEEP_INTERVAL_MS.
+ * Sweep intervals are hardcoded (minimal-env backend).
  */
-const POLL_SWEEP_EVERY_MS = Number(process.env.POLL_SWEEP_INTERVAL_MS ?? 15_000);
+const POLL_SWEEP_EVERY_MS = 15_000;
 const WEBHOOK_SWEEP_EVERY_MS = 3_000;
 /** A job held longer than this is presumed abandoned by a dead consumer. */
 const STALE_AFTER_MS = 300_000;
-/** How often to check for approved payouts (manual or auto-withdrawal) ready to send. Overridable — see .env.example. */
-const PAYOUT_SWEEP_EVERY_MS = Number(process.env.AUTO_WITHDRAWAL_SWEEP_INTERVAL_MS ?? 60_000);
+/** How often to check for approved payouts (manual or auto-withdrawal) ready to send. */
+const PAYOUT_SWEEP_EVERY_MS = 60_000;
 /** How often the reconciliation sweep re-verifies ALL of today's charges (owner order 2026-10-21). Overridable — see .env.example.
  * Was 30m (2026-11-09 the gateway 403 storm, temporary — it re-asks the
  * gateway about every charge created today, pure load while the gateway
  * rejected everything). Restored to 5m on 2026-11-27: One Wallet is the
  * live rail and the sweep is the backstop that catches anything the
  * poller missed, so a 30-minute backstop was a 30-minute credit delay. */
-const RECONCILE_EVERY_MS = Number(process.env.RECONCILE_SWEEP_INTERVAL_MS ?? 300_000);
+const RECONCILE_EVERY_MS = 300_000;
 /** How often the auto-sweep is re-evaluated on a timer (owner order,
  * 2026-11-27 — a failed sweep must not wait for the next settlement
- * to retry; see onSweepTick above). Overridable — see .env.example. */
-const SWEEP_RETRY_EVERY_MS = Number(process.env.SWEEP_RETRY_INTERVAL_MS ?? 300_000);
+ * to retry; see onSweepTick above). */
+const SWEEP_RETRY_EVERY_MS = 300_000;
 /**
  * Stuck-charge alarm (owner order, 2026-11-27 — never again): how many
  * consecutive poll sweeps may examine charges and resolve none before
@@ -315,7 +310,7 @@ async function runWorkerLoop(deps: EmbeddedWorkerDeps, isRunning: () => boolean)
     // cheap config, not a connection — but only ever DOES anything for a
     // merchant with merchants.auto_withdraw_enabled = true. See
     // ./auto-withdrawal.ts.
-    const autoWithdraw = autoWithdrawConfigFromEnv();
+    const autoWithdraw = autoWithdrawConfig();
 
     // Without a vault key the sender cannot sign, so deliveries would pile up
     // undeliverable. Say so at startup rather than letting a merchant discover
@@ -343,10 +338,9 @@ async function runWorkerLoop(deps: EmbeddedWorkerDeps, isRunning: () => boolean)
     const poller = new StatusPoller({
       webhooks, payments, ledger,
       providers: deps.providers,
-      // 'all' (2026-11-27): the host process boots in 'test' unless
-      // KEVPAY_MODE=live is set, but real merchants create 'live'
-      // charges — a poller scoped to the boot mode silently never
-      // sees a live charge, so an approved payment sits at
+      // 'all' (2026-11-27): charges exist in both modes — a poller
+      // scoped to one mode silently never sees the other mode's
+      // charge, so an approved payment sits at
       // 'processing' forever once the payer closes the page. The
       // callback worker, webhook sender and per-charge settlement
       // keep using deps.mode / charge.mode; only the sweeps go wide.
@@ -376,31 +370,30 @@ async function runWorkerLoop(deps: EmbeddedWorkerDeps, isRunning: () => boolean)
       // the gateway doorbell left deposits uncredited): resolve + repair
       // cover a week; terminal verify reaches a week on the first run
       // after boot, then today only.
-      windowDays: Number(process.env.RECONCILE_WINDOW_DAYS ?? 7),
+      windowDays: 7,
       log: (level, msg, fields) => console.log(JSON.stringify({ level, msg, ...fields })),
     });
 
     // Sends approved payouts (manual, dual-control-approved, OR
     // auto-withdrawal) to a gateway once their scheduled_for time has
-    // passed. AUTO_WITHDRAWAL_PROVIDER_KEY is the fallback for any payout
-    // that doesn't carry its own provider_key — see packages/worker/src/
-    // payout-dispatcher.ts.
+    // passed. One Wallet is the fallback for any payout that doesn't
+    // carry its own provider_key — see payout-dispatcher.ts.
     const dispatcher = new PayoutDispatcher({
       payouts,
       ledger,
       providers: deps.providers,
-      // 'all' (2026-11-27): same stall as the charge poller — the
-      // host boots in 'test' unless KEVPAY_MODE=live, while real
-      // payouts are 'live'. Only the sweep scope goes wide; dispatch
+      // 'all' (2026-11-27): same stall as the charge poller —
+      // payouts exist in both modes. Only the sweep scope goes
+      // wide; dispatch
       // itself stays per-payout.
       mode: 'all',
       // Fallback provider for payouts carrying no provider_key of their
       // own. Since 2026-10-14 this is onewallet (the owner's direction:
       // the gateway via the chain is the platform's payout rail when
       // configured — it is the payout rail
-      // from 2026-10-07); AUTO_WITHDRAWAL_PROVIDER_KEY still overrides
-      // it per deployment. If onewallet is not registered (no chain seal
-      // in env), dispatch records "no adapter registered" and the
+      // from 2026-10-07). If onewallet is not registered (no key
+      // saved in Admin Settings), dispatch records "no adapter
+      // registered" and the
       // payout stays approved — visible, never silently sent elsewhere.
       defaultProviderKey: 'onewallet',
       // Active-gateway toggle (migration 027): the sweep routes

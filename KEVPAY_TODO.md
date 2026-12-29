@@ -6,61 +6,30 @@
 - [ ] Backend: ONE service (API + ingress + worker, `Dockerfile`/`railway.json`/`render.yaml`), Postgres + Redis external — one instance only, never scale replicas
 - [ ] Migrations auto-apply on boot (incl. One Wallet settings) — no manual migrate/SQL; check `GET /health/ready` after deploy
 - [ ] Real domain + API host (docs/examples are env-driven `$KEVPAY_API_URL`, no fake domain in code)
-- [ ] Support mailbox `support@kevpay.com` + `NEXT_PUBLIC_SITE_URL` on real domain (password resets are team-completed via that mailbox until email delivery is wired)
-- [ ] Set `KEVPAY_API_URL` (web rewrite) + `NEXT_PUBLIC_KEVPAY_API_URL` to real API host
-- [ ] Set `PUBLIC_CALLBACK_BASE_URL` + `CHECKOUT_BASE_URL` to real hosts
+- [ ] Support mailbox `support@kevpay.com` on real domain (password resets are team-completed via that mailbox until email delivery is wired)
+- [ ] Set the few env vars below (backend service + Vercel) to real values
 
-## Env (DEMO values below — replace with real backend/Vercel URLs + real secrets after hosting; real values in host dashboard, never in repo)
+## Env (DEMO values — replace with real values after hosting; real values in host dashboard, never in repo)
+
+Backend (the one backend service — set once):
 ```
-DATABASE_URL=postgresql://demo:demo@your-neon-host/neondb?sslmode=require
-DIRECT_DATABASE_URL=postgresql://demo:demo@your-neon-host/neondb?sslmode=require
+DATABASE_URL=postgresql://user:password@your-db-host/kevpay?sslmode=require
+DIRECT_DATABASE_URL=postgresql://user:password@your-db-host/kevpay?sslmode=require
 UPSTASH_REDIS_REST_URL=https://your-instance.upstash.io
 UPSTASH_REDIS_REST_TOKEN=change-me-demo
 CREDENTIAL_VAULT_KEY=change-me-demo-32-byte-base64
-KEVPAY_MODE=live
-NODE_ENV=production
+ADMIN_EMAIL=admin@kevpay.com
+ADMIN_PASSWORD=change-me-demo
+CORS_ORIGIN=https://your-kevpay.vercel.app
 PORT=3000
-API_PORT=3000
-INGRESS_PORT=3001
-AUTO_MIGRATE=true
-WORKER_IN_API=true
-KEVPAY_API_URL=https://your-kevpay-backend.onrender.com
-NEXT_PUBLIC_KEVPAY_API_URL=https://your-kevpay-backend.onrender.com
-NEXT_PUBLIC_SITE_URL=https://your-kevpay.vercel.app
-PUBLIC_CALLBACK_BASE_URL=https://your-kevpay-backend.onrender.com
-CALLBACK_BASE_URL=https://your-kevpay-backend.onrender.com
-PUBLIC_BASE_URL=https://your-kevpay-backend.onrender.com
-CHECKOUT_BASE_URL=https://your-kevpay.vercel.app
-FRONTEND_URL=https://your-kevpay.vercel.app
-CORS_ORIGINS=https://your-kevpay.vercel.app
-ONEWALLET_API_KEY=
-ONEWALLET_WEBHOOK=on
-KEVPAY_PUBLISHABLE_KEY=
-WEBHOOK_SECRET=change-me-demo
-PAYOUT_OPS_TOKEN=change-me-demo
-STATS_TOKEN=change-me-demo
-QUEUE_PREFIX=kevpay
-FEE_WITHDRAWAL_CAP_MINOR=
-AUTO_WITHDRAWAL_CUTOFF_HOUR_UTC=22
-AUTO_WITHDRAWAL_SWEEP_INTERVAL_MS=60000
-POLL_SWEEP_INTERVAL_MS=120000
-RECONCILE_SWEEP_INTERVAL_MS=1800000
-RECONCILE_WINDOW_DAYS=7
-SWEEP_RETRY_INTERVAL_MS=
-BACKFILL_DRY_RUN=false
-RATE_LIMIT_PER_MINUTE=
-AUTH_RATE_LIMIT_PER_MINUTE=
-SERVICE_MAX_BODY_BYTES=
-RECEIVER_PORT=
-SMILE_PARTNER_ID=
-SMILE_API_KEY=
-SMILE_ENV=sandbox
-DOCUMENT_STORAGE_PATH=./.document-storage
 ```
-Web env for Vercel paste (demo — update after hosting): `KEVPAY_API_URL`, `NEXT_PUBLIC_KEVPAY_API_URL`, `NEXT_PUBLIC_SITE_URL` as above.
-Backend env is set ONCE on the one backend service (web env on Vercel).
-Never set `WORKER_IN_API=false` in production — worker runs in-process.
-Gateway keys are admin-set in the console, not env. `ONEWALLET_API_KEY` env is fallback only.
+
+Frontend (Vercel — one var only; browser calls go same-origin via `/api` rewrites):
+```
+KEVPAY_API_URL=https://your-kevpay-backend.onrender.com
+```
+
+Gateway + identity keys are admin-set in the console (Admin Settings), never env.
 
 ## One Wallet gateway
 - [ ] Admin → Settings → One Wallet (the only gateway card; active gateway is fixed): paste secret key (`ok_live_…`) and enable

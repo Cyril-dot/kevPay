@@ -84,10 +84,8 @@ export interface PollerDeps {
   readonly ledger: LedgerRepo;
   readonly providers: Map<string, PaymentProvider>;
   /**
-   * 'all' sweeps both modes (2026-11-27): the embedded worker runs
-   * with 'all' because the host process boots in 'test' unless
-   * KEVPAY_MODE=live is set, while real merchants create 'live'
-   * charges — a single-mode sweep silently never sees the other
+   * 'all' sweeps both modes (2026-11-27): charges exist in both
+   * modes — a single-mode sweep silently never sees the other
    * mode's charges. pollOne itself is mode-agnostic: it settles
    * through charge.mode (ledger, webhook, review items), so 'all'
    * only widens which rows the sweep looks at, never how a charge

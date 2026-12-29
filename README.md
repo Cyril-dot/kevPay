@@ -149,6 +149,29 @@ alongside. `GET /health` is liveness; `GET /health/ready` reports
 db/redis/worker/migration honestly (503 when db is down, the
 worker failed, or migrations failed).
 
+Env is a few lines per side (demo values — real ones in the host
+dashboard, never in the repo). Gateway + identity keys are
+admin-set in the console (Admin Settings), never env.
+
+Backend (the one backend service):
+```
+DATABASE_URL=postgresql://user:password@your-db-host/kevpay?sslmode=require
+DIRECT_DATABASE_URL=postgresql://user:password@your-db-host/kevpay?sslmode=require
+UPSTASH_REDIS_REST_URL=https://your-instance.upstash.io
+UPSTASH_REDIS_REST_TOKEN=change-me-demo
+CREDENTIAL_VAULT_KEY=change-me-demo-32-byte-base64
+ADMIN_EMAIL=admin@kevpay.com
+ADMIN_PASSWORD=change-me-demo
+CORS_ORIGIN=https://your-kevpay.vercel.app
+PORT=3000
+```
+
+Frontend (Vercel — one var only; browser calls go same-origin
+via `/api` rewrites to it):
+```
+KEVPAY_API_URL=https://your-kevpay-backend.onrender.com
+```
+
 ### Verifying
 
 ```bash

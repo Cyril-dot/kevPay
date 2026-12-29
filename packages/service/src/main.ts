@@ -13,12 +13,15 @@
  *                         poller, webhook sender, payout dispatcher,
  *                         reconciliation, auto-withdrawal)
  *
- * Env is set ONCE on this service: DATABASE_URL /
- * CREDENTIAL_VAULT_KEY → api+worker, UPSTASH_REDIS_* → ingress
- * queue + callback consumer,
- * FRONTEND_URL/CORS_ORIGINS → api CORS, PUBLIC_CALLBACK_BASE_URL
- * (or CALLBACK_BASE_URL) → callback URLs shown in admin. Gateway
- * keys are NOT env: they are set in Admin Settings.
+ * Env is set ONCE on this service — the minimal FastPay-style
+ * set only: DATABASE_URL, DIRECT_DATABASE_URL (optional, derived
+ * blank), UPSTASH_REDIS_REST_URL, UPSTASH_REDIS_REST_TOKEN,
+ * CREDENTIAL_VAULT_KEY, ADMIN_EMAIL, ADMIN_PASSWORD, CORS_ORIGIN
+ * (single frontend origin; checkout links derive from it) and
+ * platform PORT. Callback base derives from the platform public
+ * origin (RENDER_EXTERNAL_URL / RAILWAY_PUBLIC_DOMAIN). Gateway
+ * keys are NOT env: they are set in Admin Settings. Mode is
+ * hardcoded live; worker/migrate always on.
  *
  * Auto-migrate runs on boot inside createApiRuntime — no manual
  * SQL, no separate migrate step in production.
@@ -32,7 +35,7 @@
 
 import { existsSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { createApiRuntime, frontendOrigins } from '@kevpay/api';
+import { createApiRuntime, frontendOrigins, derivedStatsToken } from '@kevpay/api';
 import { createIngressHandler, callbackTokensFromEnv } from '@kevpay/ingress';
 import { RedisQueue } from '@kevpay/queue';
 import { createOneWalletWebhookVerifier } from '@kevpay/provider-onewallet';
@@ -54,10 +57,9 @@ function log(level: 'info' | 'warn' | 'error', msg: string, fields?: Record<stri
 
 /** The one public origin of this service — webhook URLs point here. */
 export function publicBaseUrl(port: number, env: NodeJS.ProcessEnv = process.env): string {
-  const explicit = env.PUBLIC_CALLBACK_BASE_URL ?? env.CALLBACK_BASE_URL ?? env.PUBLIC_BASE_URL;
-  if (explicit) return explicit.replace(/\/$/, '');
+  // Platform-injected public origin only — no callback env var.
+  if (env.RENDER_EXTERNAL_URL) return env.RENDER_EXTERNAL_URL.replace(/\/+$/, '');
   if (env.RAILWAY_PUBLIC_DOMAIN) return `https://${env.RAILWAY_PUBLIC_DOMAIN}`;
-  if (env.RENDER_EXTERNAL_URL) return env.RENDER_EXTERNAL_URL.replace(/\/$/, '');
   return `http://localhost:${port}`;
 }
 
@@ -84,15 +86,11 @@ export async function main(): Promise<void> {
     process.exit(1);
   }
 
-  const port = Number(process.env.PORT || process.env.API_PORT || 3000);
+  const port = Number(process.env.PORT || 3000);
   const baseUrl = publicBaseUrl(port);
   const tokens = callbackTokensFromEnv();
-  // Worker default ON in the combined service. WORKER_IN_API=false
-  // is a local-dev escape hatch only — production must not set it.
-  const workerOn = process.env.WORKER_IN_API !== 'false';
-  if (!workerOn) {
-    log('warn', 'WORKER_IN_API=false — worker OFF. Local dev only; callbacks will not settle in production like this.');
-  }
+  // Worker always ON in the combined service (no env switch).
+  const workerOn = true;
 
   // Redis queue: ingress writes, callback consumer reads. Optional
   // at boot (the status poller still settles charges), loud when
@@ -112,10 +110,6 @@ export async function main(): Promise<void> {
   if (!process.env.CREDENTIAL_VAULT_KEY) {
     log('warn', 'CREDENTIAL_VAULT_KEY not set — gateway keys/documents/webhook signing that need the vault stay disabled');
   }
-  if (process.env.KEVPAY_MODE === undefined) {
-    log('warn', "KEVPAY_MODE not set — booting in 'test' mode; set KEVPAY_MODE=live for real money");
-  }
-
   // API + embedded worker (auto-migrates on boot, no manual SQL).
   // Callback base = this same service: ingress is mounted below
   // on the same port, so gateway callback URLs point here.
@@ -186,6 +180,8 @@ export async function main(): Promise<void> {
     ingressStats: () => ingress.stats,
     readiness,
     allowedOrigins: frontendOrigins(),
+    // /stats token derived from CREDENTIAL_VAULT_KEY (no env var).
+    statsToken: derivedStatsToken() ?? undefined,
     log,
   });
 

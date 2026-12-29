@@ -6,7 +6,6 @@ import { calculatePayoutSplit, PAYOUT_PLATFORM_FEE_BPS, resolveWithdrawalCommiss
 import { payoutAccountMove } from "@kevpay/ledger";
 import { handleWebhookEndpointRoutes } from "./me-webhooks.js";
 import { handlePaymentLinkMeRoutes } from "./me-payment-links.js";
-import { resolveMode } from "./main.js";
 
 /**
  * The dashboard's own API.
@@ -67,6 +66,8 @@ export interface MeDeps {
   /** Advisory account-name lookup; absent = supplied name stands. */
   readonly lookupAccountName?: (input: AccountLookupInput) => Promise<AccountLookupResult>;
   readonly log: (level: "info" | "warn" | "error", msg: string, fields?: Record<string, unknown>) => void;
+  /** Runtime mode — hardcoded 'live' in the service; tests inject 'test'. */
+  readonly mode?: "test" | "live";
 }
 
 export async function handleMeRoutes(
@@ -76,6 +77,7 @@ export async function handleMeRoutes(
   deps: MeDeps,
 ): Promise<boolean> {
   if (!path.startsWith("/v1/me")) return false;
+  const runtimeMode: "test" | "live" = deps.mode ?? "live";
 
   const token = readCookie(req.headers.cookie, MERCHANT_COOKIE);
   const subject = token ? await deps.sessions.resolve(hashToken(token)) : null;
@@ -160,7 +162,7 @@ export async function handleMeRoutes(
       FROM ledger_accounts la
       LEFT JOIN account_balances ab ON ab.account_id = la.id
       WHERE la.merchant_id = ${merchantId}::uuid
-        AND la.mode = ${resolveMode()}::api_mode
+        AND la.mode = ${runtimeMode}::api_mode
     `) as Array<{ code: string; currency: string; balance: string }>;
 
     const byCurrency: Record<string, { payableMinor: string; reserveMinor: string; payoutMinor: string }> = {};
@@ -541,7 +543,7 @@ export async function handleMeRoutes(
     // so the figure the dashboard quotes is the figure a withdrawal
     // will actually be charged — never a global env value.
     const bps = await withdrawalCommissionBpsFor(deps, merchantId!);
-    const capMinor = process.env.FEE_WITHDRAWAL_CAP_MINOR ? Number(process.env.FEE_WITHDRAWAL_CAP_MINOR) : null;
+    const capMinor = null; // no commission cap — hardcoded (minimal-env backend)
     const sendProviderKey = "onewallet";
     const sendFeeBps = sendFeeBpsForProvider(sendProviderKey);
     return send(res, 200, {
@@ -627,7 +629,7 @@ export async function handleMeRoutes(
       WHERE la.merchant_id = ${merchantId}::uuid
         AND la.code = ${code}
         AND la.currency = ${currency}
-        AND la.mode = ${resolveMode()}::api_mode
+        AND la.mode = ${runtimeMode}::api_mode
     `) as Array<{ balance: string }>;
     return BigInt(bal?.balance ?? "0");
   };
@@ -671,7 +673,7 @@ export async function handleMeRoutes(
     try {
       const split = calculatePayoutSplit(amount, {
         bps,
-        capMinor: process.env.FEE_WITHDRAWAL_CAP_MINOR ? BigInt(process.env.FEE_WITHDRAWAL_CAP_MINOR) : null,
+        capMinor: null, // no commission cap — hardcoded
       });
       commissionMinor = split.commissionMinor;
       totalFeeMinor = split.commissionMinor;
@@ -700,7 +702,7 @@ export async function handleMeRoutes(
     // removed again — the row is a read model, never the truth.
     await deps.sql`
       INSERT INTO payout_moves (id, public_id, merchant_id, mode, currency, amount_minor, commission_minor, net_minor)
-      VALUES (${id}::uuid, ${publicId}, ${merchantId}::uuid, ${resolveMode()}::api_mode,
+      VALUES (${id}::uuid, ${publicId}, ${merchantId}::uuid, ${runtimeMode}::api_mode,
               ${currency}, ${amount.toString()}::bigint, ${totalFeeMinor.toString()}::bigint, ${netMinor.toString()}::bigint)
     `;
     try {
@@ -709,7 +711,7 @@ export async function handleMeRoutes(
         moveId: publicId,
         merchantId: merchantId!,
         currency: currency as "GHS" | "NGN",
-        mode: resolveMode(),
+        mode: runtimeMode,
         occurredAt: new Date(),
         amountMinor: amount,
         commissionMinor,
@@ -857,7 +859,7 @@ export async function handleMeRoutes(
         AND source = 'payout_account'
         AND status IN ('awaiting_code'::payout_status, 'approved'::payout_status,
                        'requested'::payout_status, 'pending_approval'::payout_status)
-        AND mode = ${resolveMode()}::api_mode
+        AND mode = ${runtimeMode}::api_mode
     `) as Array<{ reserved: string }>;
     const reserved = BigInt(resv?.reserved ?? "0");
     const available = payoutBalance - reserved;
@@ -896,7 +898,7 @@ export async function handleMeRoutes(
       INSERT INTO payouts (id, public_id, merchant_id, mode, amount_minor, currency, status, source,
                            destination_kind, destination_account, destination_name, destination_network,
                            requested_by, commission_minor, net_minor, provider_key)
-      VALUES (${id}::uuid, ${publicId}, ${merchantId}::uuid, ${resolveMode()}::api_mode,
+      VALUES (${id}::uuid, ${publicId}, ${merchantId}::uuid, ${runtimeMode}::api_mode,
               ${amount.toString()}::bigint, ${currency}, 'requested'::payout_status, 'payout_account',
               'mobile_money', ${account}, ${destinationName}, ${network},
               ${subject.userId}::uuid, ${commissionMinor.toString()}::bigint, ${netMinor.toString()}::bigint, ${effectiveProviderKey})
@@ -905,7 +907,7 @@ export async function handleMeRoutes(
       INSERT INTO payouts (id, public_id, merchant_id, mode, amount_minor, currency, status, source,
                            destination_kind, destination_account, destination_name, destination_network,
                            requested_by, commission_minor, net_minor, provider_key)
-      VALUES (${id}::uuid, ${publicId}, ${merchantId}::uuid, ${resolveMode()}::api_mode,
+      VALUES (${id}::uuid, ${publicId}, ${merchantId}::uuid, ${runtimeMode}::api_mode,
               ${amount.toString()}::bigint, ${currency}, 'approved'::payout_status, 'payout_account',
               'mobile_money', ${account}, ${destinationName}, ${network},
               ${subject.userId}::uuid, ${commissionMinor.toString()}::bigint, ${netMinor.toString()}::bigint, ${effectiveProviderKey})
@@ -921,7 +923,7 @@ export async function handleMeRoutes(
           id,
           publicId,
           merchantId: merchantId!,
-          mode: resolveMode(),
+          mode: runtimeMode,
           amountMinor: amount,
           netMinor,
           currency,
@@ -1000,7 +1002,7 @@ export async function handleMeRoutes(
         SELECT public_id, amount_minor::text AS amount, commission_minor::text AS commission,
                net_minor::text AS net, currency, created_at
         FROM payout_moves
-        WHERE merchant_id = ${merchantId}::uuid AND mode = ${resolveMode()}::api_mode
+        WHERE merchant_id = ${merchantId}::uuid AND mode = ${runtimeMode}::api_mode
         ORDER BY created_at DESC LIMIT 50
       `) as Array<{ public_id: string; amount: string; commission: string; net: string; currency: string; created_at: string }>;
       return send(res, 200, {
@@ -1045,7 +1047,7 @@ export async function handleMeRoutes(
       withdrawals_enabled: withdrawalsEnabled,
       min_minor: Number(row.min_minor),
       max_minor: row.max_minor == null ? null : Number(row.max_minor),
-      cutoff_hour_utc: Number(process.env.AUTO_WITHDRAWAL_CUTOFF_HOUR_UTC ?? 22),
+      cutoff_hour_utc: 22, // hardcoded nightly cutoff (minimal-env backend)
       requires_active_status: row.status !== "active" ? row.status : null,
     });
   }

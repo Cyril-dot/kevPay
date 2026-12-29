@@ -42,10 +42,11 @@ export interface DbConfig {
 export function createSqlClient(cfg: DbConfig): NeonQueryFunction<false, false> {
   if (!cfg.databaseUrl) throw new Error('DATABASE_URL is not set');
 
-  if (!cfg.databaseUrl.includes('-pooler') && process.env.NODE_ENV === 'production') {
-    // Not fatal — someone may have a deliberate reason — but in production a
-    // direct URL means you'll exhaust connections under load rather than at a
-    // convenient moment during testing.
+  if (!cfg.databaseUrl.includes('-pooler')) {
+    // Not fatal — someone may have a deliberate reason — but a direct
+    // URL in the deployed service means you'll exhaust connections
+    // under load rather than at a convenient moment during testing.
+    // (No NODE_ENV gate: the backend env is minimal by design.)
     console.warn('[db] DATABASE_URL is not a pooled Neon endpoint. Expect connection exhaustion under load.');
   }
 

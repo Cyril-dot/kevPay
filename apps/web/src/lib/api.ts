@@ -29,12 +29,12 @@
  * route that reads the session (/v1/me, /v1/admin, /v1/auth,
  * /v1/apply).
  *
- * API_BASE: NEXT_PUBLIC_KEVPAY_API_URL when set (direct API
- * host, no trailing /v1); otherwise "/api", so every call —
- * session and public — goes through the same-origin rewrite
- * to KEVPAY_API_URL. No placeholder host is ever baked in.
+ * API_BASE is always "/api": every call — session and public —
+ * goes through the same-origin rewrite to the server-only
+ * KEVPAY_API_URL (the frontend's one env var). No public env
+ * var, no placeholder host baked in.
  */
-export const API_BASE = process.env.NEXT_PUBLIC_KEVPAY_API_URL ?? "/api";
+export const API_BASE = "/api";
 
 /** Same-origin session base: the Next.js rewrite to the API. */
 export const SESSION_BASE = "/api/v1";
@@ -56,10 +56,9 @@ export class ApiError extends Error {
 }
 
 export async function api<T>(path: string, init: RequestInit = {}): Promise<T> {
-  // Same-origin rewrite by default for every call (session
-  // cookie first-party; public "omit" needs no CORS) — see
-  // the header comment. SESSION_BASE === `${API_BASE}/v1`
-  // when NEXT_PUBLIC_KEVPAY_API_URL is unset.
+  // Same-origin rewrite for every call (session cookie
+  // first-party; public "omit" needs no CORS) — see the header
+  // comment. SESSION_BASE === `${API_BASE}/v1`.
   const base = `${API_BASE}/v1`;
   const res = await fetch(`${base}${path}`, {
     // Default credentials: "include", overridable per call —

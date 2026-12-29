@@ -16,10 +16,10 @@ export type Mode = 'test' | 'live';
 /**
  * A sweep scope: one mode, or 'all'.
  *
- * The embedded worker sweeps 'all' (2026-11-27): the API boots in
- * 'test' unless KEVPAY_MODE=live is set, but real merchants on
- * sk_live_ keys create mode='live' charges — a sweep scoped to the
- * boot mode silently never sees those charges, so a customer who
+ * The embedded worker sweeps 'all' (2026-11-27): charges exist in
+ * both modes (test keys create 'test', sk_live_ keys 'live') — a
+ * sweep scoped to one mode silently never sees the other mode's
+ * charges, so a customer who
  * approves a prompt and closes the page is never credited. The
  * per-charge mode is still what prices the settlement (the poller
  * writes the ledger with charge.mode); 'all' only widens which

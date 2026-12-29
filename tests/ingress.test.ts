@@ -244,16 +244,10 @@ test('unknown paths are 404', async () => {
  * Config
  * ------------------------------------------------------------------ */
 
-test('callback tokens are read only for configured providers', () => {
-  const tokens = callbackTokensFromEnv({ MOCK_CALLBACK_TOKEN: 'a' } as NodeJS.ProcessEnv);
-  assert.deepEqual(tokens, { mock: 'a' });
-  assert.deepEqual(callbackTokensFromEnv({} as NodeJS.ProcessEnv), {});
-  // The mock callback route is refused in production: a reachable mock
-  // endpoint would let anyone mark payments as succeeded.
-  assert.deepEqual(
-    callbackTokensFromEnv({ MOCK_CALLBACK_TOKEN: 'a', NODE_ENV: 'production' } as NodeJS.ProcessEnv),
-    {},
-  );
-  // Unset (or empty) means the provider's callback route stays unconfigured.
-  assert.deepEqual(callbackTokensFromEnv({ MOCK_CALLBACK_TOKEN: '' } as NodeJS.ProcessEnv), {});
+test('callback tokens: none env-configured (One Wallet is tokenless Ed25519)', () => {
+  // Minimal-env backend: no MOCK_CALLBACK_TOKEN / NODE_ENV reads —
+  // a mock callback endpoint reachable in production would let
+  // anyone mark payments as succeeded. Tests inject callbackTokens
+  // directly into the ingress handler instead.
+  assert.deepEqual(callbackTokensFromEnv(), {});
 });

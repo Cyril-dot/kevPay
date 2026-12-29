@@ -19,7 +19,7 @@
  */
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { generateKeyPairSync, sign as cryptoSign } from 'node:crypto';
+import { generateKeyPairSync, randomBytes, sign as cryptoSign } from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 
 import {
@@ -28,7 +28,7 @@ import {
   createOneWalletWebhookVerifier,
 } from '@kevpay/provider-onewallet';
 import type { ProviderConfigRow, ProviderContext } from '@kevpay/providers-contract';
-import { resolveGatewayKey } from '@kevpay/db';
+import { resolveGatewayKey, Vault } from '@kevpay/db';
 import { ensureOneWalletProvider, type BuiltProviders } from '@kevpay/api';
 import { createIngressServer } from '@kevpay/ingress';
 
@@ -286,14 +286,23 @@ test('selected One Wallet is never substituted when unconfigured', async () => {
     defaultProviderKey: 'onewallet',
     summary: [],
   };
-  const noKey = await ensureOneWalletProvider(built, { env: {} });
+  // Admin DB only — no env fallback (minimal-env backend).
+  const noKey = await ensureOneWalletProvider(built, {});
   assert.equal(noKey.registered, false);
   assert.match(noKey.error ?? '', /not configured/);
   assert.equal(built.providers.has('onewallet'), false);
 
-  const badKey = await ensureOneWalletProvider(built, {
-    env: { ONEWALLET_API_KEY: 'not-a-key' },
-  });
+  // A stored key with the wrong format is refused at registration.
+  const vault = new Vault(randomBytes(32).toString('base64'));
+  const sealed = vault.seal('not-a-key');
+  const sql = async () => [{
+    api_key_encrypted: sealed.ciphertext,
+    api_key_last_four: '-key',
+    api_key_key_id: sealed.keyId,
+    enabled: true,
+    updated_at: null,
+  }];
+  const badKey = await ensureOneWalletProvider(built, { sql, vault });
   assert.equal(badKey.registered, false);
   assert.match(badKey.error ?? '', /ok_live_/);
 });

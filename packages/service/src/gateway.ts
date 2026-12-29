@@ -47,15 +47,16 @@ export interface GatewayConfig {
   readonly ingressHandler: ServiceHandler;
   readonly ingressStats: () => unknown;
   readonly readiness: () => Promise<ReadinessReport>;
-  /** General per-IP requests/minute (default 1200, env RATE_LIMIT_PER_MINUTE). */
+  /** General per-IP requests/minute (hardcoded default 1200; tests may inject). */
   readonly rateLimitPerMinute?: number;
-  /** Auth-route per-IP requests/minute (default 60, env AUTH_RATE_LIMIT_PER_MINUTE). */
+  /** Auth-route per-IP requests/minute (hardcoded default 60; tests may inject). */
   readonly authRateLimitPerMinute?: number;
   /** Body ceiling in bytes (default 12MB — identity documents are 8MB). */
   readonly maxBodyBytes?: number;
   /** Credentialed frontend origins (CSRF guard on session routes). */
   readonly allowedOrigins?: ReadonlySet<string>;
-  /** Token for GET /stats (env STATS_TOKEN). Unset = /stats 404s. */
+  /** Token for GET /stats — derived from CREDENTIAL_VAULT_KEY in
+   *  main.ts (no STATS_TOKEN env). Unset = /stats 404s. */
   readonly statsToken?: string;
   readonly log?: (level: 'info' | 'warn' | 'error', msg: string, fields?: Record<string, unknown>) => void;
 }
@@ -99,9 +100,11 @@ interface Bucket { count: number; windowStart: number }
 export function createGatewayHandler(cfg: GatewayConfig): ServiceHandler {
   const log = cfg.log ?? ((level, msg, fields) =>
     console.log(JSON.stringify({ level, msg: `[KEVPAY-SERVICE] ${msg}`, ts: new Date().toISOString(), ...fields })));
-  const generalLimit = cfg.rateLimitPerMinute ?? Number(process.env.RATE_LIMIT_PER_MINUTE ?? 1200);
-  const authLimit = cfg.authRateLimitPerMinute ?? Number(process.env.AUTH_RATE_LIMIT_PER_MINUTE ?? 60);
-  const maxBody = cfg.maxBodyBytes ?? Number(process.env.SERVICE_MAX_BODY_BYTES ?? 12 * 1024 * 1024);
+  // Hardcoded limits (minimal-env backend — no RATE_LIMIT_* /
+  // SERVICE_MAX_BODY_BYTES env vars); cfg injection is for tests.
+  const generalLimit = cfg.rateLimitPerMinute ?? 1200;
+  const authLimit = cfg.authRateLimitPerMinute ?? 60;
+  const maxBody = cfg.maxBodyBytes ?? 12 * 1024 * 1024;
   const buckets = new Map<string, Bucket>();
 
   function rateLimited(key: string, limit: number): boolean {
@@ -213,9 +216,10 @@ export function createGatewayHandler(cfg: GatewayConfig): ServiceHandler {
     }
 
     if (req.method === 'GET' && path === '/stats') {
-      // Ingress counters are ops data, not public. Token-gated; with
-      // no STATS_TOKEN configured the route does not exist.
-      const token = cfg.statsToken ?? process.env.STATS_TOKEN;
+      // Ingress counters are ops data, not public. Token-gated by
+      // the vault-derived token main.ts injects; without one (no
+      // CREDENTIAL_VAULT_KEY) the route does not exist.
+      const token = cfg.statsToken;
       if (!token || req.headers['x-stats-token'] !== token) {
         return sendJson(res, 404, { error: { code: 'not_found', message: 'No such endpoint.' } });
       }

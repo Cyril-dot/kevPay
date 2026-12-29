@@ -27,6 +27,7 @@ import {
   ONEWALLET_WEBHOOK_PATH,
 } from "@kevpay/db";
 import { presentPayoutStatus } from "@kevpay/db";
+import { checkoutBaseUrl } from "./env-derive.js";
 import {
   getActiveGateway,
   providerSendFeeMinor,
@@ -71,8 +72,9 @@ export interface AuthDeps {
   /** Vault for sealing the admin-set One Wallet key. Absent
    *  → settings writes answer 501. */
   readonly vault?: Vault | null;
-  /** Public base of the ingress (callback) host, for the webhook URL
-   *  the admin page must display. Defaults to CALLBACK_BASE_URL. */
+  /** Public base of this service, for the webhook URL the admin
+   *  page must display. The actual request host wins when present;
+   *  this is the fallback (platform public origin / local). */
   readonly callbackBaseUrl?: string;
   /** Rebuild the One Wallet adapter from current credentials
    *  without a deploy (see providers.ts ensureOneWalletProvider).
@@ -1343,17 +1345,22 @@ export async function handleAuthRoutes(
      *     provider_status, code, message }.
      *   POST reload answers { ok, registered, source, enabled,
      *     mode, environment, error? }. */
-    const oneWalletBase = deps.callbackBaseUrl
-      ?? process.env.CALLBACK_BASE_URL
-      ?? "http://localhost:3001";
+    // Webhook URL base: the actual host this admin request arrived
+    // on (that is where One Wallet will post), else the service
+    // public base wired in main.ts. No CALLBACK_BASE_URL env var.
+    const reqHost = req.headers.host;
+    const reqProto = (req.headers["x-forwarded-proto"] as string | undefined)?.split(",")[0]?.trim()
+      || (reqHost && /^(localhost|127\.)/.test(reqHost) ? "http" : "https");
+    const oneWalletBase = reqHost
+      ? `${reqProto}://${reqHost}`
+      : deps.callbackBaseUrl ?? "http://localhost:3000";
 
     const oneWalletSettingsView = async () => {
       const masked = await getOneWalletSettingsMasked(deps.sql);
       const stored = deps.vault
         ? await getOneWalletSettings(deps.sql, deps.vault).catch(() => null)
         : null;
-      const envKey = process.env.ONEWALLET_API_KEY ?? "";
-      const effectiveKey = stored?.apiKey ?? (envKey || null);
+      const effectiveKey = stored?.apiKey ?? null; // admin DB only — no env fallback
       const keyMode = effectiveKey?.startsWith("ok_live_")
         ? "live"
         : effectiveKey?.startsWith("ok_test_")
@@ -1365,8 +1372,7 @@ export async function handleAuthRoutes(
       return {
         configured: Boolean(effectiveKey),
         enabled,
-        api_key_masked: masked.apiKeyMasked
-          ?? (envKey ? `••••${envKey.slice(-4)}` : null),
+        api_key_masked: masked.apiKeyMasked,
         api_key_set: Boolean(effectiveKey),
         key_mode: keyMode,
         environment: keyMode,
@@ -1378,7 +1384,7 @@ export async function handleAuthRoutes(
         is_active: activeGateway === "onewallet",
         registered,
         live: registered && enabled && keyMode === "live" && activeGateway === "onewallet",
-        source: stored?.apiKey ? "admin" : envKey ? "env" : "none",
+        source: stored?.apiKey ? "admin" : "none",
         updated_at: masked.updatedAt,
       };
     };
@@ -1413,7 +1419,7 @@ export async function handleAuthRoutes(
         });
       }
       const existing = await getOneWalletSettingsMasked(deps.sql);
-      if (!existing.configured && !apiKey && !process.env.ONEWALLET_API_KEY) {
+      if (!existing.configured && !apiKey) {
         return send(res, 400, {
           error: {
             code: "invalid_input",
@@ -1451,7 +1457,7 @@ export async function handleAuthRoutes(
     }
 
     // POST /v1/admin/settings/onewallet/test — GET /account
-    // against One Wallet with the stored (or env) key, FastPay's
+    // against One Wallet with the stored key, FastPay's
     // test-connection shape: key format first, then the
     // provider's own answer verbatim. Optional body { api_key }
     // tests a pasted key before saving it. Secrets never leave
@@ -1463,7 +1469,7 @@ export async function handleAuthRoutes(
       const stored = deps.vault
         ? await getOneWalletSettings(deps.sql, deps.vault).catch(() => null)
         : null;
-      const key = pasted || stored?.apiKey || process.env.ONEWALLET_API_KEY || "";
+      const key = pasted || stored?.apiKey || "";
       const environment = key.startsWith("ok_live_") ? "live" : key.startsWith("ok_test_") ? "test" : null;
       if (!key) {
         return send(res, 200, {
@@ -1518,7 +1524,7 @@ export async function handleAuthRoutes(
     }
 
     // POST /v1/admin/settings/onewallet/reload — rebuild the
-    // adapter from current credentials (stored or env) WITHOUT
+    // adapter from the stored credentials WITHOUT
     // a deploy or restart; also refreshes the Ed25519 key cache.
     if (req.method === "POST" && path === "/v1/admin/settings/onewallet/reload") {
       const denied = guard("*"); if (denied) return true;
@@ -1576,7 +1582,7 @@ function redirectBrowserToLogin(req: IncomingMessage, res: ServerResponse, login
   const accept = req.headers["accept"];
   const value = Array.isArray(accept) ? accept.join(", ") : (accept ?? "");
   if (!value.includes("text/html")) return false;
-  const base = process.env.CHECKOUT_BASE_URL ?? "http://localhost:3002";
+  const base = checkoutBaseUrl(); // derived from CORS_ORIGIN
   res.writeHead(303, { location: `${base}${loginPath}` });
   res.end();
   return true;

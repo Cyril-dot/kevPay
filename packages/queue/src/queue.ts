@@ -89,7 +89,9 @@ export class RedisQueue {
         ].join('\n'),
       );
     }
-    return new RedisQueue({ url, token, prefix: env.QUEUE_PREFIX });
+    // Queue prefix is hardcoded ('kevpay', the constructor default) —
+    // not an env var in the minimal-env backend.
+    return new RedisQueue({ url, token });
   }
 
   private key(name: string, suffix = ''): string {

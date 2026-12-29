@@ -24,12 +24,14 @@ import { payoutAccountDisbursed } from "@kevpay/ledger";
  *
  * AUTHENTICATION
  *
- * A single ops token (env PAYOUT_OPS_TOKEN on the API service),
- * sent as the `x-ops-token` header and compared in constant time.
- * This is deliberately NOT a merchant session and NOT an admin
- * session: the token's only holder is the operator tooling, its
- * only powers are the transitions below, and rotating it is one
- * env change. Unset token → every route answers 503.
+ * A single ops token, sent as the `x-ops-token` header and
+ * compared in constant time. The token is DERIVED from
+ * CREDENTIAL_VAULT_KEY via HMAC (env-derive.ts derivedOpsToken) —
+ * no PAYOUT_OPS_TOKEN env var in the minimal-env backend; the
+ * operator tooling computes the same value from the vault key,
+ * and rotating the vault key rotates the token. This is
+ * deliberately NOT a merchant session and NOT an admin session.
+ * No vault key → token null → every route answers 503.
  */
 
 export interface OpsDeps {
@@ -107,7 +109,7 @@ export async function handleOpsRoutes(
 
   if (!deps.opsToken) {
     return send(res, 503, {
-      error: { code: "ops_not_configured", message: "The payout ops loop is not enabled on this deployment (PAYOUT_OPS_TOKEN is unset)." },
+      error: { code: "ops_not_configured", message: "The payout ops loop is not enabled on this deployment (CREDENTIAL_VAULT_KEY is unset, so no ops token can be derived)." },
     });
   }
   if (!tokenMatches(req.headers["x-ops-token"] as string | undefined, deps.opsToken)) {

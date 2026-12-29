@@ -101,11 +101,11 @@ export function resolveGatewayKey(input: {
  * ------------------------------------------------------------------ */
 
 /** One Wallet carries no platform send-fee pass-through: 0 bps. */
-export function sendFeeBpsForProvider(_providerKey: string, _env: NodeJS.ProcessEnv = process.env): number {
+export function sendFeeBpsForProvider(_providerKey: string): number {
   return 0;
 }
 
 /** The send fee in minor units — always zero on the only rail. */
-export function providerSendFeeMinor(_sentMinor: bigint, _providerKey: string, _env: NodeJS.ProcessEnv = process.env): bigint {
+export function providerSendFeeMinor(_sentMinor: bigint, _providerKey: string): bigint {
   return 0n;
 }

@@ -240,7 +240,9 @@ export class DocumentStore {
       // is not a degraded mode worth offering.
       return undefined;
     }
-    const root = env.DOCUMENT_STORAGE_PATH ?? "./.document-storage";
+    // Local-disk root is hardcoded (legacy read path only; production
+    // bytes live in Postgres) — no DOCUMENT_STORAGE_PATH env var.
+    const root = "./.document-storage";
     const local = new LocalStorage(root);
     if (sql) return new DocumentStore(new PostgresStorage(sql), vault, [local]);
     return new DocumentStore(local, vault);

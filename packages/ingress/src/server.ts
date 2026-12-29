@@ -338,18 +338,16 @@ function defaultLog(level: 'info' | 'warn' | 'error', msg: string, fields?: Reco
  * Entry point
  * ------------------------------------------------------------------ */
 
-export function callbackTokensFromEnv(env: NodeJS.ProcessEnv = process.env): Record<string, string> {
-  const tokens: Record<string, string> = {};
-
-  // The mock gateway, for local end-to-end work before real credentials exist.
-  //
-  // Refused when NODE_ENV is production, because a mock callback endpoint
-  // reachable in production would let anyone mark payments as succeeded. The
-  // adapter itself also refuses live mode; this is the second lock on the same
-  // door, and both are cheap.
-  if (env.MOCK_CALLBACK_TOKEN && env.NODE_ENV !== 'production') {
-    tokens.mock = env.MOCK_CALLBACK_TOKEN;
-  }
-
-  return tokens;
+/**
+ * Callback tokens for token-gated providers. There are none anymore:
+ * the only gateway is One Wallet, whose route is tokenless and
+ * Ed25519-gated, and the mock gateway's token is NOT env-configured
+ * in the minimal-env backend (a mock callback endpoint reachable in
+ * production would let anyone mark payments as succeeded — the
+ * adapter also refuses live mode; this is the second lock). Tests
+ * inject callbackTokens directly into createIngressHandler.
+ * Kept as an exported function so entry points keep one call shape.
+ */
+export function callbackTokensFromEnv(): Record<string, string> {
+  return {};
 }

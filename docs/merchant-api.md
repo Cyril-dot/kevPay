@@ -43,11 +43,10 @@ sk_live_...  →  real customers, real GHS
 
 A test key cannot read or write live data. This is enforced at the database level, not by convention, so there is no configuration mistake that can cross the boundary.
 
-Honest caveat: the mock rail only loads when the API server boots in test
-mode (`KEVPAY_MODE` unset). The production server boots live
-(`KEVPAY_MODE=live`), so test behaviour on the production URL is not the
-mock — run a local server in test mode for mock testing (see
-[Testing scenarios](/docs/testing)), and verify
+Honest caveat: the mock rail only loads on a local test server.
+The production server boots live, so test behaviour on the
+production URL is not the mock — run a local server for mock
+testing (see [Testing scenarios](/docs/testing)), and verify
 production with a real GH₵1 payment. There is no sandbox.
 
 ---

@@ -34,9 +34,32 @@ kevpay/
 
 ```bash
 npm install
-cp .env.example .env        # then fill in DATABASE_URL and Upstash
+cp .env.example .env        # then fill in the few lines below
 npm run dev
 ```
+
+Backend env (the one backend service; demo values in
+`.env.example`):
+```
+DATABASE_URL=postgresql://user:password@your-db-host/kevpay?sslmode=require
+DIRECT_DATABASE_URL=postgresql://user:password@your-db-host/kevpay?sslmode=require
+UPSTASH_REDIS_REST_URL=https://your-instance.upstash.io
+UPSTASH_REDIS_REST_TOKEN=change-me-demo
+CREDENTIAL_VAULT_KEY=change-me-demo-32-byte-base64
+ADMIN_EMAIL=admin@kevpay.com
+ADMIN_PASSWORD=change-me-demo
+CORS_ORIGIN=https://your-kevpay.vercel.app
+PORT=3000
+```
+
+Frontend env (Vercel; one var only — browser calls go
+same-origin via `/api` rewrites to it):
+```
+KEVPAY_API_URL=https://your-kevpay-backend.onrender.com
+```
+
+Gateway + identity keys are admin-set in the console
+(Admin Settings), never env.
 
 The backend is **ONE service** (`packages/service`, like
 PrimeMarket/FastPay): API + webhook ingress + worker in one
@@ -70,11 +93,9 @@ Open **http://localhost:3002**.
 
 ### First run
 
-```bash
-npm run seed:admin -- you@example.com "Your Name"
-```
-
-Prints a generated password once. Sign in at `/admin/login`.
+Set `ADMIN_EMAIL` + `ADMIN_PASSWORD` in the backend env (above)
+before first boot — the admin account is seeded from them.
+Sign in at `/admin/login`.
 
 Then register a merchant at `/register` — registration and the application are one flow —
 and approve it from `/admin/applications`.
@@ -121,16 +142,11 @@ For (4) locally:
 ngrok http 3000
 ```
 
-then in `.env`:
-
-```
-CALLBACK_BASE_URL=https://your-id.ngrok-free.app
-```
-
-Restart the service. The callback path is `/provider/onewallet/callback`
-(Ed25519-signed, no token, no webhook secret) on the same host as the
-API — register the full URL shown in Admin Settings, not one you
-construct by hand.
+No env to set for this: register the callback URL on that public
+host in the One Wallet dashboard. The callback path is
+`/provider/onewallet/callback` (Ed25519-signed, no token, no
+webhook secret) on the same host as the API — register the full
+URL shown in Admin Settings, not one you construct by hand.
 
 ### 4.2 One Wallet (the only gateway)
 
@@ -149,8 +165,8 @@ reference + Idempotency-Key. OTP only when the provider returns
 authorizes; never assumed. Confirmation re-queries the intent and credits
 once. No key / disabled = honest 503, never a fake prompt, never substituted
 with another gateway. Merchant payouts park pending for manual admin
-payment + confirm (reject refunds the reserved amount). Env fallback
-only: `ONEWALLET_API_KEY`.
+payment + confirm (reject refunds the reserved amount). The key is
+admin-set only — there is no env fallback.
 Go-live: real GH₵5 payment-link test → prompt → approve → credited once.
 
 ### 4.3 A note on branding
@@ -236,13 +252,9 @@ however many payments you have taken.
 The face scan is Smile ID: liveness plus a match against the Ghana Card, checked
 against the ID authority database.
 
-```
-SMILE_PARTNER_ID=
-SMILE_API_KEY=
-SMILE_ENV=production
-```
+Its keys are admin-set in the console, never env.
 
-**Without these, scans queue for a human reviewer rather than passing.** That is
+**Without them configured, scans queue for a human reviewer rather than passing.** That is
 deliberate. A verification step that always succeeds is worse than none at all,
 because it looks like a control and is not one.
 

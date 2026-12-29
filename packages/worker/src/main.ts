@@ -68,7 +68,7 @@
  *   2. Point an external pinger (UptimeRobot, cron-job.org) at the health URL
  *      every ~10 minutes. Free, and fragile — if the pinger lapses, payments
  *      stop settling silently.
- *   3. Rely on the copy embedded in the API (WORKER_IN_API is not 'false').
+ *   3. Rely on the copy embedded in the combined service (always on).
  *      Any customer starting a payment wakes the API, which wakes the loop.
  *
  * Option 3 is the current default and is why this being down is no longer
@@ -114,30 +114,22 @@ export async function main(): Promise<void> {
   // doesn't kill the process, and as a ping target for whatever keeps this
   // awake. See the header: this does NOT prevent idle spin-down.
   //
-  // WHAT BINDS depends on configuration:
+  // WHAT BINDS: the REAL ingress server mounts here (One Wallet's
+  // tokenless Ed25519 route is always on). Its /health and /stats
+  // satisfy the host exactly as the trivial handler did, and
+  // provider callbacks posted to this process are verified, deduped
+  // and enqueued onto QUEUES.CALLBACKS — the same queue this
+  // process's own callback worker drains.
   //
-  //   - Callback tokens configured (any *_CALLBACK_TOKEN in env): the REAL
-  //     ingress server mounts here. Its /health and /stats satisfy the host
-  //     exactly as the trivial handler did, and provider callbacks posted
-  //     to this process are token-checked, deduped and enqueued onto
-  //     QUEUES.CALLBACKS — the same queue, built from the same env config,
-  //     that this process's own callback worker drains. One less service to
-  //     deploy: the standalone ingress (npm run ingress) still exists for
-  //     topologies that want it separate, and both enqueue identically.
-  //
-  //   - No tokens: the trivial health-only handler, byte for byte the
-  //     behaviour this process has always had.
-  //
-  // If the queue cannot be built (Redis env missing) while tokens ARE
-  // configured, we log loudly and fall back to health-only rather than
+  // If the queue cannot be built (Redis env missing), we log loudly
+  // and fall back to health-only rather than
   // refuse to boot: the settlement loop below reports its own Redis
   // problem separately, and a worker that exits here takes the poller
   // and dispatcher down with it.
   const port = Number(process.env.PORT ?? 10_000);
   const callbackTokens = callbackTokensFromEnv();
-  // One Wallet webhooks are tokenless + Ed25519-signed, so the
-  // ingress mounts for them even when no *_CALLBACK_TOKEN is set:
-  // POST /provider/onewallet/callback, verified before enqueue.
+  // One Wallet webhooks are tokenless + Ed25519-signed and always
+  // on: POST /provider/onewallet/callback, verified before enqueue.
   const callbackVerifiers = { onewallet: createOneWalletWebhookVerifier() };
   try {
     const queue = RedisQueue.fromEnv();
@@ -174,7 +166,7 @@ export async function main(): Promise<void> {
   // the standalone worker settles its callbacks (Ed25519 verify +
   // status re-query) and polls its charges.
   let vault: Vault | null = null;
-  try { vault = Vault.fromEnv(); } catch { /* env fallback only */ }
+  try { vault = Vault.fromEnv(); } catch { /* no vault: One Wallet key cannot be read */ }
   const oneWalletRegistration = await ensureOneWalletProvider(built, {
     sql: sql as never,
     vault,
@@ -187,10 +179,10 @@ export async function main(): Promise<void> {
 
   // This mode feeds the callback worker and webhook sender. The
   // sweeps (status poller, reconciliation, payout dispatcher) run
-  // mode 'all' since 2026-11-27 — the host boots in 'test' unless
-  // KEVPAY_MODE=live, while real charges/payouts are 'live', and
-  // a single-mode sweep silently never saw the other mode's rows.
-  const mode: 'test' | 'live' = process.env.KEVPAY_MODE === 'live' ? 'live' : 'test';
+  // mode 'all' since 2026-11-27 — charges/payouts exist in both
+  // modes, and a single-mode sweep silently never saw the other
+  // mode's rows.
+  const mode: 'test' | 'live' = 'live'; // hardcoded — minimal-env backend, no KEVPAY_MODE
   console.log(`worker mode: ${mode}`);
 
   const stop = startEmbeddedWorker({

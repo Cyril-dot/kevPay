@@ -29,26 +29,14 @@ function loadEnv(): void {
 export async function main(): Promise<void> {
   loadEnv();
 
-  const port = Number(process.env.INGRESS_PORT || process.env.PORT || 3001);
+  const port = Number(process.env.PORT || 3001);
   const tokens = callbackTokensFromEnv();
   // One Wallet's route is tokenless and Ed25519-gated (public
   // keys only — no secret to configure), so it is always mounted:
   // POST /provider/onewallet/callback. Unsigned deliveries 401.
   const callbackVerifiers = { onewallet: createOneWalletWebhookVerifier() };
 
-  if (Object.keys(tokens).length === 0 && process.env.ONEWALLET_WEBHOOK !== 'on') {
-    console.error(
-      [
-        'One Wallet webhook not enabled.',
-        '',
-        'One Wallet webhook is tokenless (Ed25519). Enable it with:',
-        '',
-        '  ONEWALLET_WEBHOOK=on',
-        '',
-      ].join('\n'),
-    );
-    process.exit(1);
-  }
+  // One Wallet webhook is always on (tokenless, Ed25519) — no env switch.
 
   let queue: RedisQueue;
   try {

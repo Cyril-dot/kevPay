@@ -19,7 +19,14 @@ export const metadata: Metadata = {
   title: "kevPay — Payment infrastructure for modern commerce",
   description:
     "kevPay is the payment infrastructure platform for collections, payouts and settlements across mobile money, cards and bank transfers.",
-  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? "http://localhost:3002"),
+  // Derived from Vercel's platform vars — no site-URL env to set.
+  metadataBase: new URL(
+    process.env.VERCEL_PROJECT_PRODUCTION_URL
+      ? `https://${process.env.VERCEL_PROJECT_PRODUCTION_URL}`
+      : process.env.VERCEL_URL
+        ? `https://${process.env.VERCEL_URL}`
+        : "http://localhost:3002",
+  ),
   openGraph: {
     title: "kevPay — Payment infrastructure for modern commerce",
     description:

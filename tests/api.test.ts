@@ -180,16 +180,23 @@ function recordingSql(queries: string[]) {
  * ------------------------------------------------------------------ */
 
 test('GET /version reports the boot mode', async () => {
-  // No mode configured → 'test', the same default resolveMode()
-  // applies when KEVPAY_MODE is unset on the host.
+  // No mode injected → 'live', hardcoded in the service runtime
+  // (minimal-env backend, no KEVPAY_MODE).
   await withApi({}, async (base) => {
     const res = await fetch(`${base}/version`);
     assert.equal(res.status, 200);
     const body = (await res.json()) as { status: string; commit: string; mode: string };
     assert.equal(body.status, 'ok');
     assert.equal(typeof body.commit, 'string');
-    assert.equal(body.mode, 'test');
+    assert.equal(body.mode, 'live');
   });
+  // Tests inject 'test' explicitly.
+  await withApi({}, async (base) => {
+    const res = await fetch(`${base}/version`);
+    assert.equal(res.status, 200);
+    const body = (await res.json()) as { mode: string };
+    assert.equal(body.mode, 'test');
+  }, { mode: 'test' });
   // A live-booted server says so — this is how the live mode is
   // checked without Railway logs.
   await withApi({}, async (base) => {
@@ -359,7 +366,7 @@ test('admin logout redirects a browser form POST to /admin/login, JSON for API c
  * ------------------------------------------------------------------ */
 
 test('session routes reflect a listed frontend origin with credentials; others keep *', async () => {
-  process.env.CORS_ORIGINS = 'https://app.yourdomain.example';
+  process.env.CORS_ORIGIN = 'https://app.yourdomain.example';
   try {
   await withApi({}, async (base) => {
     const listed = await fetch(`${base}/v1/auth/logout`, {
@@ -384,11 +391,11 @@ test('session routes reflect a listed frontend origin with credentials; others k
     assert.equal(pub.headers.get('access-control-allow-origin'), '*');
     assert.equal(pub.headers.get('access-control-allow-credentials'), null);
   }, { authDeps: LOGOUT_AUTH_DEPS });
-  } finally { delete process.env.CORS_ORIGINS; }
+  } finally { delete process.env.CORS_ORIGIN; }
 });
 
 test('preflight on a session route reflects a listed origin with credentials', async () => {
-  process.env.FRONTEND_URL = 'https://app.yourdomain.example';
+  process.env.CORS_ORIGIN = 'https://app.yourdomain.example';
   try {
   await withApi({}, async (base) => {
     const listed = await fetch(`${base}/v1/auth/login`, {
@@ -414,7 +421,7 @@ test('preflight on a session route reflects a listed origin with credentials', a
     assert.equal(pub.headers.get('access-control-allow-origin'), '*');
     assert.equal(pub.headers.get('access-control-allow-credentials'), null);
   }, { authDeps: LOGOUT_AUTH_DEPS });
-  } finally { delete process.env.FRONTEND_URL; }
+  } finally { delete process.env.CORS_ORIGIN; }
 });
 
 test('a publishable key cannot create a payment', async () => {

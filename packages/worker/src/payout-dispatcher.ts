@@ -177,8 +177,7 @@ export interface PayoutDispatcherDeps {
   readonly providers: Map<string, PaymentProvider>;
   /**
    * 'all' sweeps both modes (2026-11-27): same silent stall as the
-   * charge poller — the host boots in 'test' unless
-   * KEVPAY_MODE=live, while real payouts are 'live'. Dispatch
+   * charge poller — payouts exist in both modes. Dispatch
    * itself is per-payout (payout.mode prices the ledger); 'all'
    * only widens which rows the sweep looks at. Side effect: the
    * daily dispatch cap then counts test + live dispatches together

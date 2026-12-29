@@ -19,6 +19,13 @@ npm run dev -- -p 3001
 
 `next.config.mjs` proxies `/api/v1/*` to `KEVPAY_API_URL`, so the browser
 talks to a single origin and no CORS configuration is needed on either side.
+That is the frontend's only env var (see `.env.example`):
+
+```
+KEVPAY_API_URL=https://your-kevpay-backend.onrender.com
+```
+
+Gateway + identity keys are admin-set in the console, never env.
 
 ## What is here
 
@@ -67,7 +74,7 @@ fetches. Fetch in the Server Component, not in `useEffect`:
 ```tsx
 export default async function DashboardPage() {
   const res = await fetch(`${process.env.KEVPAY_API_URL}/v1/payment_intents`, {
-    headers: { Authorization: `Bearer ${process.env.KEVPAY_SECRET_KEY}` },
+    headers: { Authorization: "Bearer <your-merchant-secret-key>" },
     cache: "no-store",
   });
   const { data } = await res.json();

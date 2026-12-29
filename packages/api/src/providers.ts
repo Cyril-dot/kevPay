@@ -4,8 +4,8 @@
  * kevPay has exactly one gateway: One Wallet (direct Ghana MoMo
  * prompt, Ed25519 webhooks, admin-set key). It registers
  * asynchronously via ensureOneWalletProvider() because its key
- * lives in the database (admin settings), ONEWALLET_API_KEY env
- * second. Selected = active, never substituted: unconfigured or
+ * lives ONLY in the database (admin settings) — no env fallback.
+ * Selected = active, never substituted: unconfigured or
  * disabled answers an honest 503, never another rail.
  *
  * The mock adapter registers in test mode only, as an internal
@@ -27,12 +27,16 @@ function has(...vars: Array<string | undefined>): boolean {
   return vars.every((v) => typeof v === "string" && v.trim().length > 0);
 }
 
+/**
+ * Mode is hardcoded 'live' in the service runtime (minimal-env
+ * backend, no KEVPAY_MODE); tests inject 'test' explicitly, which
+ * is the only way the mock test double registers.
+ */
 export function buildProviders(
-  env: NodeJS.ProcessEnv = process.env,
+  mode: "test" | "live" = "live",
 ): BuiltProviders {
   const providers = new Map<string, PaymentProvider>();
   const summary: BuiltProviders["summary"] = [];
-  const mode: "test" | "live" = env.KEVPAY_MODE === "live" ? "live" : "test";
 
   if (mode === "test") {
     providers.set(
@@ -73,16 +77,15 @@ export interface OneWalletRegistration {
  * provider map — the reload path that lets admin-saved keys and
  * the enabled toggle take effect WITHOUT a deploy or restart.
  *
- * Credential resolution, in order:
- *   1. admin-stored onewallet_settings (the onewallet_settings table),
- *      decrypted with the Vault — needs `sql` and `vault`;
- *   2. environment: ONEWALLET_API_KEY only. There is NO webhook
- *      secret env var and none must be added: deliveries are
- *      Ed25519-signed against One Wallet's published public
- *      keys, and the ingress route is tokenless.
+ * Credential resolution: admin-stored onewallet_settings ONLY
+ * (the onewallet_settings table), decrypted with the Vault —
+ * needs `sql` and `vault`. There is NO env fallback and NO
+ * webhook secret: deliveries are Ed25519-signed against One
+ * Wallet's published public keys, and the ingress route is
+ * tokenless.
  *
  * A stored row with enabled = false unregisters the adapter and
- * reports disabled — even when an env key exists. Selected =
+ * reports disabled. Selected =
  * active, never substituted: routing then answers honest 503s
  * (resolveGatewayKey), it does not fall over to another rail.
  * A key that is not ok_live_…/ok_test_… is refused with the
@@ -98,20 +101,17 @@ export async function ensureOneWalletProvider(
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     sql?: any;
     vault?: Vault | null;
-    env?: NodeJS.ProcessEnv;
     /** Drop the existing registration and rebuild from current credentials. */
     force?: boolean;
   } = {},
 ): Promise<OneWalletRegistration> {
-  const env = opts.env ?? process.env;
-
   if (built.providers.has("onewallet") && !opts.force) {
     const existing = built.providers.get("onewallet")!;
     return { registered: true, source: "already-registered", enabled: true, mode: existing.mode };
   }
 
-  let apiKey = env.ONEWALLET_API_KEY;
-  let source = "ONEWALLET_API_KEY env";
+  let apiKey: string | undefined;
+  let source = "admin onewallet_settings";
   let enabled = true;
   if (opts.sql) {
     try {
@@ -124,7 +124,7 @@ export async function ensureOneWalletProvider(
         }
       }
     } catch {
-      // A settings read must never block registration from env.
+      // A settings read failure reads as not configured (fail closed).
     }
   }
 
@@ -146,7 +146,7 @@ export async function ensureOneWalletProvider(
       source: "none",
       enabled,
       mode: null,
-      error: "One Wallet is not configured (admin settings or ONEWALLET_API_KEY env).",
+      error: "One Wallet is not configured — save the key in Admin Settings.",
     };
   }
 
@@ -220,7 +220,7 @@ export function describeProviders(built: BuiltProviders): string[] {
   lines.push("");
   lines.push("gateways registered:");
   if (built.summary.length === 0) {
-    lines.push("  none. Set credentials in .env, or nothing can take a payment.");
+    lines.push("  none. Save the One Wallet key in Admin Settings, or nothing can take a payment.");
     return lines;
   }
   for (const s of built.summary) {

@@ -20,9 +20,9 @@ placeholder Railway URL defaults in `apps/web/src/lib/api.ts` were NOT edited
 - Session calls: `api()` in `apps/web/src/lib/api.ts` → same-origin
   `/api/v1/*` → `apps/web/next.config.mjs` rewrite →
   `${KEVPAY_API_URL ?? http://localhost:3000}/v1/*`. Cookie first-party.
-  NOTE (other worker): public calls go direct to `API_BASE`, whose default is
-  still a placeholder Railway URL in `api.ts`; checkout + pay-link depend on
-  `NEXT_PUBLIC_KEVPAY_API_URL` being set at build time.
+  `API_BASE` is always `/api` (no public env var): public calls
+  take the same same-origin rewrite; the frontend's only env var
+  is the server-side `KEVPAY_API_URL`.
 - Public calls (`credentials:"omit"`): pay-link info/pay, checkout
   status/prepare/momo/validate (auth = `client_secret` in `?cs=`).
 - Cookies: `kevpay_session` (merchant), `kevpay_admin` (admin), HttpOnly;
@@ -35,8 +35,32 @@ placeholder Railway URL defaults in `apps/web/src/lib/api.ts` were NOT edited
   `ApiError` in `api.ts`.
 - Next proxy routes under `apps/web/src/app/api/...`: `me/stats` is live;
   checkout `momo`/`validate` handlers are shadowed by the rewrite in
-  production (documented in their own comments); `payment_intents/[id]` proxy
-  has no frontend caller (dead, harmless).
+  production (documented in their own comments). The dead
+  `payment_intents/[id]` proxy (no frontend caller, needed a
+  publishable-key env) was removed in the minimal-env pass;
+  checkout runs on the intent `client_secret` only.
+
+## Env (minimal — demo values, real ones in host dashboards)
+
+Backend (the one backend service):
+```
+DATABASE_URL=postgresql://user:password@your-db-host/kevpay?sslmode=require
+DIRECT_DATABASE_URL=postgresql://user:password@your-db-host/kevpay?sslmode=require
+UPSTASH_REDIS_REST_URL=https://your-instance.upstash.io
+UPSTASH_REDIS_REST_TOKEN=change-me-demo
+CREDENTIAL_VAULT_KEY=change-me-demo-32-byte-base64
+ADMIN_EMAIL=admin@kevpay.com
+ADMIN_PASSWORD=change-me-demo
+CORS_ORIGIN=https://your-kevpay.vercel.app
+PORT=3000
+```
+
+Frontend (Vercel — one var only):
+```
+KEVPAY_API_URL=https://your-kevpay-backend.onrender.com
+```
+
+Gateway + identity keys are admin-set in the console, never env.
 
 ## Counts
 

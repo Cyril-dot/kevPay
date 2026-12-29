@@ -129,12 +129,12 @@ export function startReceiver(secret: string, port = 4000): void {
 const isMain = process.argv[1] !== undefined && import.meta.url === (await import('node:url')).pathToFileURL(process.argv[1]).href;
 
 if (isMain) {
-  const secret = process.env.WEBHOOK_SECRET ?? process.argv[2];
+  const secret = process.argv[2]; // argv only — no WEBHOOK_SECRET env var
   if (!secret) {
     console.error('Pass the whsec_... secret returned when you registered the endpoint:');
     console.error('');
     console.error('  npm run receiver -- whsec_xxxxx');
     process.exit(1);
   }
-  startReceiver(secret, Number(process.env.RECEIVER_PORT ?? 4000));
+  startReceiver(secret, Number(process.argv[3] ?? 4000)); // optional argv port
 }

@@ -3,9 +3,8 @@
  * (onewallet_settings table).
  *
  * SINGLE ROW, ADMIN-SET. The One Wallet adapter is registered
- * from these stored credentials first, ONEWALLET_API_KEY env
- * second (see packages/api/src/providers.ts
- * ensureOneWalletProvider).
+ * from these stored credentials ONLY — there is no env fallback
+ * (see packages/api/src/providers.ts ensureOneWalletProvider).
  *
  * ONE SECRET, NO WEBHOOK SECRET. The Bearer API key
  * (ok_live_… / ok_test_…) is ENCRYPTED at rest with the Vault
@@ -17,8 +16,8 @@
  * /provider/onewallet/callback, gated by the signature itself.
  *
  * ENABLED. The admin toggle lives on the row. A stored row with
- * enabled = false disables the gateway even when an env key
- * exists — selected = active, disabled = honest 503, never a
+ * enabled = false disables the gateway — selected = active,
+ * disabled = honest 503, never a
  * silent substitution to another rail.
  *
  * MASKING + FAIL-SOFT reads: last four
@@ -51,7 +50,7 @@ export interface OneWalletStoredSettings {
 }
 
 export interface OneWalletSettingsMasked {
-  /** A key is stored in the panel (env fallback is reported separately by the API). */
+  /** A key is stored in the panel. */
   configured: boolean;
   enabled: boolean;
   /** `••••` + last four, or null when unset. Never the full value. */
@@ -87,9 +86,8 @@ function mask(lastFour: string | null): string | null {
 
 /**
  * The stored settings, key decrypted. Null when the row/table is
- * missing. A row with no key yet returns apiKey null (the caller
- * may fall back to ONEWALLET_API_KEY, but `enabled` still
- * governs). A key that will not decrypt (wrong vault key /
+ * missing. A row with no key yet returns apiKey null (`enabled`
+ * still governs). A key that will not decrypt (wrong vault key /
  * tampered) reads as apiKey null — fail closed, never surface a
  * half-decrypted secret. Secrets are never logged here.
  */
@@ -129,8 +127,13 @@ export async function getOneWalletSettingsMasked(
  * the callback base alone, before any key is saved.
  */
 export function oneWalletWebhookUrl(callbackBaseUrl?: string): string {
+  // No CALLBACK_BASE_URL env var (minimal-env backend): the caller
+  // passes the service's public base (request host / platform URL);
+  // the fallback is the platform-injected public origin, then local.
+  const platformBase = process.env.RENDER_EXTERNAL_URL
+    ?? (process.env.RAILWAY_PUBLIC_DOMAIN ? `https://${process.env.RAILWAY_PUBLIC_DOMAIN}` : undefined);
   const base = normalizeCallbackBaseUrl(
-    callbackBaseUrl ?? process.env.CALLBACK_BASE_URL ?? 'http://localhost:3001',
+    callbackBaseUrl ?? platformBase ?? 'http://localhost:3000',
   );
   return `${base}${ONEWALLET_WEBHOOK_PATH}`;
 }

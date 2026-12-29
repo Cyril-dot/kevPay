@@ -190,9 +190,10 @@ test('/stats is token-gated on the combined port', async () => {
   });
 });
 
-test('maskPath never logs a callback token; publicBaseUrl prefers explicit env', () => {
+test('maskPath never logs a callback token; publicBaseUrl derives from platform origin', () => {
   assert.equal(maskPath(`/provider/mock/callback/${TOKEN}`), '/provider/mock/callback/***');
-  assert.equal(publicBaseUrl(3000, { PUBLIC_CALLBACK_BASE_URL: 'https://api.example.com/' }), 'https://api.example.com');
+  // No PUBLIC_CALLBACK_BASE_URL env var: platform-injected origin only.
+  assert.equal(publicBaseUrl(3000, { RENDER_EXTERNAL_URL: 'https://kevpay.onrender.com/' }), 'https://kevpay.onrender.com');
   assert.equal(publicBaseUrl(3000, { RAILWAY_PUBLIC_DOMAIN: 'kevpay.up.railway.app' }), 'https://kevpay.up.railway.app');
   assert.equal(publicBaseUrl(3000, {}), 'http://localhost:3000');
 });

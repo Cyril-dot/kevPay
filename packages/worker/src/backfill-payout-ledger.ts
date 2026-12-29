@@ -32,9 +32,8 @@
  *
  * HOW TO RUN
  * ----------
- *   npx tsx packages/worker/src/backfill-payout-ledger.ts          ← dry run
- *   $env:BACKFILL_DRY_RUN="false"
- *   npx tsx packages/worker/src/backfill-payout-ledger.ts          ← live
+ *   npx tsx packages/worker/src/backfill-payout-ledger.ts          ← dry run (default)
+ *   npx tsx packages/worker/src/backfill-payout-ledger.ts --apply  ← live
  *
  * WHAT TO CHECK AFTER
  * -------------------
@@ -65,11 +64,12 @@ async function main(): Promise<void> {
   const databaseUrl = process.env.DATABASE_URL;
   if (!databaseUrl) { console.error('DATABASE_URL is not set.'); process.exit(1); }
 
-  const dryRun = process.env.BACKFILL_DRY_RUN !== 'false';
+  // Dry-run by default; --apply is the only way to write (no env switch).
+  const dryRun = !process.argv.includes('--apply');
   const defaultProviderKey = 'onewallet';
 
   console.log(dryRun
-    ? 'DRY RUN — no ledger entries will be written.\nSet BACKFILL_DRY_RUN=false to apply.\n'
+    ? 'DRY RUN — no ledger entries will be written.\nRe-run with --apply to apply.\n'
     : 'LIVE RUN — ledger entries will be written.\n');
 
   const sql = neon(databaseUrl);

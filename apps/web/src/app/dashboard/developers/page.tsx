@@ -7,7 +7,7 @@ import { Rows, GhostButton } from "@/components/dashboard/bits";
 import { Button } from "@/components/ui/Button";
 import { WebhookEndpoints } from "@/components/dashboard/WebhookEndpoints";
 import { demoKeys } from "@/lib/demo";
-import { api, ApiError, API_BASE } from "@/lib/api";
+import { api, ApiError } from "@/lib/api";
 
 interface Key {
   id: string; mode: string; type: string; masked: string;
@@ -52,12 +52,9 @@ export default function Developers() {
   const [copied, setCopied] = useState(false);
   const [copiedKey, setCopiedKey] = useState(false);
 
-  // Displayed/copied base URL: the configured API host, or this
-  // site's own same-origin /api/v1 rewrite when none is set.
-  const baseUrl =
-    API_BASE === "/api"
-      ? `${typeof window !== "undefined" ? window.location.origin : ""}/api/v1`
-      : `${API_BASE}/v1`;
+  // Displayed/copied base URL: this site's own same-origin
+  // /api/v1 rewrite (browser calls never go direct to the API).
+  const baseUrl = `${typeof window !== "undefined" ? window.location.origin : ""}/api/v1`;
 
   async function copyBaseUrl() {
     try {

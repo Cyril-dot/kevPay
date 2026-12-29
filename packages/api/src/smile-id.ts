@@ -19,9 +19,11 @@ import type { IdentityVendor } from './apply.js';
  * time we hold it, the better. Frames pass through this adapter
  * and are never written anywhere.
  *
- * Set SMILE_PARTNER_ID, SMILE_API_KEY and SMILE_ENV to enable.
- * Without them the application flow queues verifications for a
- * human instead of silently passing them.
+ * NOT wired in the minimal-env backend: there are no SMILE_*
+ * env vars, so the application flow queues verifications for a
+ * human (manual review) instead of silently passing them. The
+ * class stays for a future admin-DB-keys wiring; construct it
+ * explicitly with stored credentials if that day comes.
  */
 export class SmileIdVendor implements IdentityVendor {
   readonly name = 'smile_id';
@@ -31,13 +33,6 @@ export class SmileIdVendor implements IdentityVendor {
     private readonly apiKey: string,
     private readonly env: 'sandbox' | 'production',
   ) {}
-
-  static fromEnv(env: NodeJS.ProcessEnv = process.env): SmileIdVendor | undefined {
-    const partnerId = env.SMILE_PARTNER_ID;
-    const apiKey = env.SMILE_API_KEY;
-    if (!partnerId || !apiKey) return undefined;
-    return new SmileIdVendor(partnerId, apiKey, env.SMILE_ENV === 'production' ? 'production' : 'sandbox');
-  }
 
   private get baseUrl(): string {
     return this.env === 'production'

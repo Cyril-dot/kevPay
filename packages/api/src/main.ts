@@ -16,8 +16,8 @@ import { createServer } from 'node:http';
 import { resolve } from 'node:path';
 import { neon } from '@neondatabase/serverless';
 import { IdentityRepo, PaymentsRepo, WebhookRepo, AdminRepo, SessionRepo, LedgerRepo, PayoutRepo, Vault, DocumentStore, purgeExpiredDocuments, GATEWAY_FEE_BPS, getActiveGateway, resolveGatewayKey, migrate, directUrl, normalizeCallbackBaseUrl } from '@kevpay/db';
-import { mintApiKey, mintMerchantPublicId } from '@kevpay/identity';
-import { SmileIdVendor } from './smile-id.js';
+import { mintApiKey, mintMerchantPublicId, hashPassword } from '@kevpay/identity';
+import { checkoutBaseUrl, servicePublicBaseUrl, derivedOpsToken } from './env-derive.js';
 import { makeCheckoutRechecker, type RecheckOutcome } from './checkout-recheck.js';
 import { buildProviders, describeProviders, ensureOneWalletProvider, applyOneWalletDefault } from './providers.js';
 import { createApiHandler, type AccountHolderCheck, type ApiHandler } from './server.js';
@@ -85,8 +85,43 @@ export async function seed(): Promise<void> {
  * Server
  * ------------------------------------------------------------------ */
 
-export function resolveMode(): 'test' | 'live' {
-  return process.env.KEVPAY_MODE === 'live' ? 'live' : 'test';
+/**
+ * Runtime mode — hardcoded 'live' (minimal-env backend; there is
+ * no KEVPAY_MODE). Tests inject 'test' explicitly via
+ * createApiRuntime({ mode: 'test' }) / buildProviders('test').
+ */
+export function resolveMode(injected?: 'test' | 'live'): 'test' | 'live' {
+  return injected ?? 'live';
+}
+
+/**
+ * First-admin seed from ADMIN_EMAIL + ADMIN_PASSWORD (the two
+ * admin env vars of the minimal-env backend): on boot, if both
+ * are set and NO admin exists yet, create the owner with that
+ * password (scrypt hash). If any admin exists, do nothing — the
+ * env password never resets an existing account. Fail-soft: a
+ * missing table (migration failed) logs and boot continues.
+ * The seed-admin CLI remains for manual first-admin creation.
+ */
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+async function seedAdminFromEnv(sql: any): Promise<void> {
+  const email = process.env.ADMIN_EMAIL?.trim().toLowerCase();
+  const password = process.env.ADMIN_PASSWORD;
+  if (!email || !password) return;
+  try {
+    const existing = (await sql`SELECT count(*)::int AS n FROM admin_users`) as unknown as Array<{ n: number }>;
+    if (existing[0].n > 0) return; // never reset an existing admin
+    const admin = new AdminRepo(sql);
+    await admin.createAdmin({
+      email,
+      name: 'Owner',
+      passwordHash: await hashPassword(password),
+      role: 'owner',
+    });
+    console.log(`admin seed: owner created for ${email} (ADMIN_EMAIL/ADMIN_PASSWORD, first boot only)`);
+  } catch (err) {
+    console.warn(`admin seed skipped: ${(err as Error).message}`);
+  }
 }
 
 /**
@@ -99,19 +134,15 @@ export function resolveMode(): 'test' | 'live' {
  *
  * Runs once per process, before the server starts listening. The direct
  * URL is derived from DATABASE_URL by @kevpay/db (strips "-pooler",
- * or uses DIRECT_DATABASE_URL when set) — no new env var to set on
- * Render. NEVER fatal: if the migration fails the error is logged
- * loudly and the server keeps booting — the admin UI already shows
- * its friendly "migration needed" error in that case.
- * AUTO_MIGRATE=false skips it (escape hatch for a manual run).
+ * or uses DIRECT_DATABASE_URL when set). Always runs — there is
+ * no AUTO_MIGRATE switch in the minimal-env backend. NEVER
+ * fatal: if the migration fails the error is logged loudly and
+ * the server keeps booting — the admin UI already shows its
+ * friendly "migration needed" error in that case.
  */
 export type MigrationStatus = 'ok' | 'skipped' | 'failed';
 
 async function autoMigrate(): Promise<MigrationStatus> {
-  if (process.env.AUTO_MIGRATE === 'false') {
-    console.log('auto-migrate: skipped (AUTO_MIGRATE=false)');
-    return 'skipped';
-  }
   console.log('auto-migrate: checking for pending migrations…');
   try {
     await migrate({ directUrl: directUrl() });
@@ -144,7 +175,7 @@ export interface ApiRuntime {
   readonly callbackBaseUrl: string;
   readonly mode: 'test' | 'live';
   readonly migrationStatus: MigrationStatus;
-  /** Worker enabled by config (default ON; WORKER_IN_API=false = dev only). */
+  /** Worker enabled (always ON in the service; opts injection disables it in tests). */
   readonly workerEnabled: boolean;
   /** Embedded worker actually started (false = enabled but failed to load). */
   readonly workerStarted: boolean;
@@ -164,25 +195,26 @@ export async function createApiRuntime(opts: {
   port?: number;
   callbackBaseUrl?: string;
   worker?: boolean;
+  /** Tests inject 'test'; the service runtime is hardcoded 'live'. */
+  mode?: 'test' | 'live';
 } = {}): Promise<ApiRuntime> {
   loadEnv();
   const sql = neon(requireDatabaseUrl());
+  const mode = resolveMode(opts.mode);
 
   const migrationStatus = await autoMigrate();
+  await seedAdminFromEnv(sql);
 
-  const port = opts.port ?? Number(process.env.API_PORT || process.env.PORT || 3000);
-  // Callbacks land on THIS service now (ingress is mounted on the
-  // same port), so the default base is this port — no separate
-  // ingress host. CALLBACK_BASE_URL / PUBLIC_CALLBACK_BASE_URL
-  // override with the public origin in production.
+  const port = opts.port ?? Number(process.env.PORT || 3000);
+  // Callbacks land on THIS service (ingress is mounted on the same
+  // port). Public base derives from the platform-injected origin
+  // (RENDER_EXTERNAL_URL / RAILWAY_PUBLIC_DOMAIN) — no callback
+  // env var to set.
   const callbackBaseUrl = normalizeCallbackBaseUrl(
-    opts.callbackBaseUrl
-      ?? process.env.CALLBACK_BASE_URL
-      ?? process.env.PUBLIC_CALLBACK_BASE_URL
-      ?? `http://localhost:${port}`,
+    opts.callbackBaseUrl ?? servicePublicBaseUrl(port),
   );
 
-  const built = buildProviders(process.env);
+  const built = buildProviders(mode);
   for (const line of describeProviders(built)) console.log(line);
 
   // No pre-prompt account-holder gate: prompts go out direct.
@@ -254,8 +286,8 @@ export async function createApiRuntime(opts: {
     console.warn('CREDENTIAL_VAULT_KEY not set — webhook endpoint registration will return 501.');
   }
 
-  // One Wallet: register from admin-stored credentials (or
-  // ONEWALLET_API_KEY env) before server/worker start; preloads
+  // One Wallet: register from admin-stored credentials ONLY
+  // (no env fallback) before server/worker start; preloads
   // the Ed25519 webhook keys. Fail-closed.
   const oneWalletRegistration = await ensureOneWalletProvider(built, {
     sql: sql as never,
@@ -269,7 +301,7 @@ export async function createApiRuntime(opts: {
   const lookupAccountName = undefined;
 
   let stopWorker: () => void = () => {};
-  const workerEnabled = opts.worker ?? process.env.WORKER_IN_API !== 'false';
+  const workerEnabled = opts.worker ?? true; // always on in the service; tests may inject false
   let workerStarted = false;
   let workerStatusFn: (() => EmbeddedWorkerStatusLike) | null = null;
   if (workerEnabled) {
@@ -295,7 +327,7 @@ export async function createApiRuntime(opts: {
       stopWorker = startEmbeddedWorker({
         sql: sql as never,
         providers: built.providers,
-        mode: resolveMode(),
+        mode,
         // Phone blockade feed (2026-10-17): charges the embedded
         // worker resolves strike/reset their number's prefix.
         onChargeResolved: makeChargeResolutionHandler(sql, (level, msg, fields) =>
@@ -313,7 +345,7 @@ export async function createApiRuntime(opts: {
       );
     }
   } else {
-    console.log('[worker] OFF (WORKER_IN_API=false — local dev only; production runs the worker in the combined service)');
+    console.log('[worker] OFF (injected off — tests/dev only; the combined service always runs it)');
   }
 
   // Shared ledger repo — used by authDeps for mark-paid ledger writes
@@ -349,8 +381,8 @@ export async function createApiRuntime(opts: {
       }) => { pollOne(charge: unknown): Promise<unknown> };
     };
     const autoWithdrawEntry = '@kevpay/worker/auto-withdrawal';
-    const { autoWithdrawConfigFromEnv } = (await import(autoWithdrawEntry)) as {
-      autoWithdrawConfigFromEnv: (env?: NodeJS.ProcessEnv) => { cutoffHourUtc: number; commission: { capMinor?: bigint | null } };
+    const { autoWithdrawConfig } = (await import(autoWithdrawEntry)) as {
+      autoWithdrawConfig: () => { cutoffHourUtc: number; commission: { capMinor?: bigint | null } };
     };
     const recheckPayments = new PaymentsRepo(sql as never);
     const recheckPoller = new StatusPoller({
@@ -358,10 +390,10 @@ export async function createApiRuntime(opts: {
       ledger: new LedgerRepo(sql as never),
       webhooks: new WebhookRepo(sql as never),
       providers: built.providers,
-      mode: resolveMode(),
+      mode,
       feeConfig: { kevpayBps: 0, gatewayBps: GATEWAY_FEE_BPS, reserveBps: 0 },
       payouts: new PayoutRepo(sql as never),
-      autoWithdraw: autoWithdrawConfigFromEnv(),
+      autoWithdraw: autoWithdrawConfig(),
       onChargeResolved: makeChargeResolutionHandler(sql, (level, msg, fields) =>
         console.log(JSON.stringify({ level, msg, ...fields })),
       ),
@@ -396,7 +428,7 @@ export async function createApiRuntime(opts: {
 
   const handler = createApiHandler({
     port,
-    mode: resolveMode(),
+    mode,
     sql: sql as never,
     identity: new IdentityRepo(sql),
     payments: new PaymentsRepo(sql),
@@ -411,7 +443,10 @@ export async function createApiRuntime(opts: {
       sessions: new SessionRepo(sql),
       identity: new IdentityRepo(sql),
       sql: sql as never,
-      secure: process.env.NODE_ENV === "production",
+      // Secure cookie when the frontend or this service is https
+      // (derived — no NODE_ENV in the minimal-env backend). Local
+      // http dev keeps a plain cookie so login works there.
+      secure: checkoutBaseUrl().startsWith('https://') || callbackBaseUrl.startsWith('https://'),
       documents,
       ledger,
       providers: built.providers,
@@ -442,7 +477,7 @@ export async function createApiRuntime(opts: {
           ) => Promise<void>;
         };
         await mod.dispatchPayoutNow(
-          { sql: sql as never, providers: built.providers, mode: resolveMode() },
+          { sql: sql as never, providers: built.providers, mode },
           payout,
         );
       },
@@ -457,20 +492,23 @@ export async function createApiRuntime(opts: {
     applyDeps: {
       sessions: new SessionRepo(sql),
       sql: sql as never,
-      identityVendor: SmileIdVendor.fromEnv(),
+      // No identity vendor wired (no SMILE_* env): manual review.
+      identityVendor: undefined,
       documents,
       log: (level: string, msg: string, fields?: Record<string, unknown>) =>
         console.log(JSON.stringify({ level, msg, ...fields })),
     },
     opsDeps: {
       sql: sql as never,
-      // The owner-confirmed payout loop's token. Unset → the ops
-      // routes answer 503 and the loop is disabled.
-      opsToken: process.env.PAYOUT_OPS_TOKEN || null,
+      // The owner-confirmed payout loop's token — derived from
+      // CREDENTIAL_VAULT_KEY via HMAC (no env var). No vault key
+      // → null → the ops routes answer 503.
+      opsToken: derivedOpsToken(),
       log: (level: string, msg: string, fields?: Record<string, unknown>) =>
         console.log(JSON.stringify({ level, msg, ...fields })),
     },
     meDeps: {
+      mode,
       sessions: new SessionRepo(sql),
       identity: new IdentityRepo(sql),
       sql: sql as never,
@@ -500,7 +538,7 @@ export async function createApiRuntime(opts: {
           ) => Promise<void>;
         };
         await mod.dispatchPayoutNow(
-          { sql: sql as never, providers: built.providers, mode: resolveMode() },
+          { sql: sql as never, providers: built.providers, mode },
           payout,
         );
       },
@@ -520,7 +558,7 @@ export async function createApiRuntime(opts: {
     sql: sql as never,
     port,
     callbackBaseUrl,
-    mode: resolveMode(),
+    mode,
     migrationStatus,
     workerEnabled,
     workerStarted,
@@ -548,15 +586,8 @@ export async function main(): Promise<void> {
     console.log('');
     console.log(runtime.workerEnabled
       ? '  worker: running in this process'
-      : '  worker: OFF (WORKER_IN_API=false — dev only)');
-    console.log(`  mode:   ${runtime.mode}  (charges and the status poller both use this)`);
-    if (process.env.KEVPAY_MODE === undefined) {
-      console.error(
-        '  WARNING: KEVPAY_MODE is NOT SET — this process booted in \'test\' mode. ' +
-        'Real merchants on sk_live_ keys create \'live\' charges; the worker sweeps both modes, ' +
-        'but set KEVPAY_MODE=live on this host and restart so the boot mode matches the live traffic.',
-      );
-    }
+      : '  worker: OFF (injected off — dev only)');
+    console.log(`  mode:   ${runtime.mode}  (hardcoded live in the service runtime)`);
     console.log('');
     console.log('No test merchant yet? Run:  npm run seed');
   });
