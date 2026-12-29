@@ -183,7 +183,7 @@ function NavList({
             <span aria-hidden="true" className="absolute left-0 top-1/2 -translate-y-1/2 h-5 w-[3px] rounded-full bg-[#D92D20]" />
           )}
           <span className={pathname === "/dashboard/account" ? "text-[#D92D20]" : "text-gray-500"}>
-            <KevAvatar seed={avatarSeed} size={21} />
+            <KevAvatar seed={avatarSeed} size={21} name={merchantName} />
           </span>
           Account
         </Link>
@@ -327,14 +327,14 @@ export function Shell({ children }: { children: React.ReactNode }) {
                   aria-expanded={menuOpen}
                   className="relative flex items-center justify-center w-10 h-10 rounded-full overflow-hidden ring-2 ring-gray-200 hover:ring-[#FECDCA] active:scale-95 transition cursor-pointer"
                 >
-                  <KevAvatar seed={avatarSeed} size={40} />
+                  <KevAvatar seed={avatarSeed} size={40} name={me?.merchant?.name} />
                 </button>
                 {menuOpen && (
                   <div className="fixed inset-x-4 top-[76px] w-auto sm:absolute sm:inset-x-auto sm:right-0 sm:top-12 sm:w-[264px] bg-white border border-gray-200 rounded-2xl shadow-[0_12px_32px_rgba(17,24,39,0.12)] z-50 overflow-hidden">
                     <div className="px-4 py-3.5 border-b border-gray-200">
                       <div className="flex items-center gap-3">
                         <span className="rounded-full overflow-hidden ring-1 ring-white/15 shrink-0">
-                          <KevAvatar seed={avatarSeed} size={36} />
+                          <KevAvatar seed={avatarSeed} size={36} name={me?.merchant?.name} />
                         </span>
                         <span className="min-w-0">
                           <p className="font-extrabold text-[0.95rem] text-gray-900 truncate">{me?.merchant?.name ?? "Account"}</p>

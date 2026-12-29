@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useId, useState } from "react";
 
 /**
- * KevAvatar — a generative K disc, drawn entirely in
+ * KevAvatar — a generative initial disc, drawn entirely in
  * SVG from a numeric seed. No image files, no two merchants
  * alike by accident:
  *
@@ -121,18 +121,22 @@ export function KevAvatar({
   seed,
   size = 40,
   className = "",
+  name,
 }: {
   seed: number;
   size?: number;
   className?: string;
+  /** Merchant name — its first letter is the avatar glyph (K fallback). */
+  name?: string | null;
 }) {
+  const initial = (name?.trim().match(/[\p{L}\p{N}]/u)?.[0] ?? "K").toUpperCase();
   const s = ((Math.trunc(seed) % KEVPAY_VARIANTS) + KEVPAY_VARIANTS) % KEVPAY_VARIANTS;
   const palette = PALETTES[s % PALETTES.length];
   const combo = Math.floor(s / PALETTES.length); // 0..9
   const [rx, ry] = RING_SPOTS[combo % RING_SPOTS.length];
   const uid = useId().replace(/[^a-zA-Z0-9]/g, "");
-  const bgId = `ca-bg-${uid}`;
-  const clipId = `ca-clip-${uid}`;
+  const bgId = `ka-bg-${uid}`;
+  const clipId = `ka-clip-${uid}`;
 
   return (
     <svg
@@ -157,18 +161,19 @@ export function KevAvatar({
       <circle cx="50" cy="50" r="50" fill={`url(#${bgId})`} />
 
       <g clipPath={`url(#${clipId})`}>
-        {/* the ₵ glyph, scaled to the disc */}
-        <g transform="translate(50 50) scale(1.15) translate(-24 -24)">
-          <path
-            d="M 37.5 14 A 15 15 0 1 0 37.5 34"
-            fill="none"
-            stroke={palette.glyph}
-            strokeWidth="6.5"
-            strokeLinecap="round"
-          />
-          <rect x="10" y="19.5" width="28" height="3.8" rx="1.9" fill={palette.ring} />
-          <rect x="10" y="25.5" width="28" height="3.8" rx="1.9" fill={palette.ring} />
-        </g>
+        {/* merchant initial — never a brand glyph */}
+        <text
+          x="50"
+          y="52"
+          textAnchor="middle"
+          dominantBaseline="central"
+          fontSize="46"
+          fontWeight="800"
+          fontFamily="inherit"
+          fill={palette.glyph}
+        >
+          {initial}
+        </text>
 
         {/* the link-ring: one small ring, interlocked at a corner */}
         <circle cx={rx} cy={ry} r="9" fill="none" stroke={palette.ring} strokeWidth="4" />

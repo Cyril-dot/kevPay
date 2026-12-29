@@ -210,7 +210,7 @@ export default function Account() {
         <div className="flex items-start justify-between gap-3 flex-wrap">
           <div className="flex items-center gap-4 min-w-0">
             <span className="rounded-full overflow-hidden ring-1 ring-gray-200 shrink-0">
-              <KevAvatar seed={avatarSeed} size={64} />
+              <KevAvatar seed={avatarSeed} size={64} name={savedName ?? merchant.name} />
             </span>
             <div className="min-w-0">
               <h2 className="font-extrabold text-[1.45rem] sm:text-[1.8rem] leading-tight break-words">
