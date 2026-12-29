@@ -11,7 +11,6 @@ import { randomUUID } from "node:crypto";
 import type { NeonQueryFunction } from "@neondatabase/serverless";
 import type { Mode } from "./payments-repo.js";
 import { STUCK_CHARGE_MINUTES } from "./payments-repo.js";
-import { isValidGhanaCardNumber } from "./ghana-card.js";
 
 export type AdminRole = "support" | "reviewer" | "finance" | "owner";
 export type PayoutStatus =
@@ -406,10 +405,8 @@ export class AdminRepo {
       ? this.sql`a.requested_commission_bps, a.contact_name, a.contact_phone, a.contact_email,`
       : this.sql`NULL AS requested_commission_bps, NULL AS contact_name, NULL AS contact_phone, NULL AS contact_email,`;
     const rows = (await this.sql`
-      SELECT a.id, a.public_id, a.status, a.legal_name, a.trading_name, a.business_type,
-             a.sector, a.tin, a.registration_number, a.website, a.city, a.region,
+      SELECT a.id, a.public_id, a.status, a.legal_name, a.trading_name,
              ${feeCols}
-             a.expected_monthly_volume_minor::text AS volume,
              a.submitted_at, a.review_due_at, a.created_at,
              u.email, u.full_name,
              COALESCE(o.n, 0) AS owners,
@@ -481,19 +478,9 @@ export class AdminRepo {
     if (!app) return { ok: false, reason: "No such application." };
     if (app.status === "approved") return { ok: false, reason: "Already approved." };
 
-    // Approval is decided on what the application actually collects:
-    // the business identity, acceptance of all three terms documents
-    // (owner decision, 2026-10-08), and — SUPERSEDING the 2026-10-07
-    // loosening, owner order 2026-12-13 — the Ghana Card: front and
-    // back uploaded and a valid-format card number on file. Nobody
-    // goes live until the owner approves the card, and this is the
-    // moment live starts, so the card is re-checked here even
-    // though submission already requires it: an application
-    // submitted before the order cannot slip through. Owners,
-    // identity verification and the settlement account are still
-    // completed AFTER approval — they gate payouts, not approval.
-    // The counts are still read and recorded in the audit entry
-    // below, so what was on file at decision time stays provable.
+    // Simple registration (owner order, 2026-12-29): approval needs
+    // the accepted agreement only. Counts are recorded in the audit
+    // entry below, so what was on file stays provable.
     const [checks] = (await this.sql`
       SELECT
         (SELECT count(*) FROM business_owners WHERE application_id = ${app.id}::uuid) AS owners,
@@ -504,45 +491,6 @@ export class AdminRepo {
     `) as unknown as Array<Record<string, string>>;
 
     if (Number(checks.terms) < 3) return { ok: false, reason: "Terms have not been accepted." };
-
-    // doc_type::text + filtering here, so this runs on a pre-042
-    // database too (where it simply finds no card — fail-closed).
-    const cardDocs = (await this.sql`
-      SELECT doc_type::text AS doc_type, approved, deleted_at
-      FROM kyb_documents WHERE application_id = ${app.id}::uuid
-    `) as unknown as Array<{ doc_type: string; approved: boolean | null; deleted_at: unknown }>;
-    const cardOnFile = (docType: string) =>
-      cardDocs.some((d) => d.doc_type === docType && !d.deleted_at && d.approved !== false);
-    if (!cardOnFile("ghana_card_front")) {
-      return { ok: false, reason: "Ghana Card front has not been uploaded." };
-    }
-    if (!cardOnFile("ghana_card_back")) {
-      return { ok: false, reason: "Ghana Card back has not been uploaded." };
-    }
-
-    const ownerNumbers = (await this.sql`
-      SELECT ghana_card_number FROM business_owners
-      WHERE application_id = ${app.id}::uuid
-    `) as unknown as Array<{ ghana_card_number: string | null }>;
-    const cardCandidates: Array<string | null> =
-      ownerNumbers.map((r) => r.ghana_card_number);
-    try {
-      const probe = (await this.sql`
-        SELECT 1 AS ok FROM information_schema.columns
-        WHERE table_schema = 'kevpay' AND table_name = 'merchant_applications' AND column_name = 'ghana_card_number'
-        LIMIT 1
-      `) as unknown as Array<{ ok: number }>;
-      if (probe.length > 0) {
-        const [row] = (await this.sql`
-          SELECT ghana_card_number FROM merchant_applications
-          WHERE id = ${app.id}::uuid
-        `) as unknown as Array<{ ghana_card_number: string | null }>;
-        cardCandidates.push(row?.ghana_card_number ?? null);
-      }
-    } catch { /* pre-042: owner rows are the only source */ }
-    if (!cardCandidates.some((n) => isValidGhanaCardNumber(n))) {
-      return { ok: false, reason: "No valid Ghana Card number is on file." };
-    }
 
     const merchantId = randomUUID();
     const merchantPublicId = `mch_${randomUUID().replace(/-/g, "").slice(0, 10)}`;
@@ -594,7 +542,6 @@ export class AdminRepo {
       onFileAtApproval: {
         owners: Number(checks.owners), identityVerifications: Number(checks.ids),
         settlementAccounts: Number(checks.accounts), termsAcceptances: Number(checks.terms),
-        ghanaCardFront: true, ghanaCardBack: true, ghanaCardNumber: true,
       },
     });
 

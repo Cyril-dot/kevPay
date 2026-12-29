@@ -217,13 +217,12 @@ r = await admin('PATCH','/v1/admin/settings',{body:{withdrawal_commission_bps:99
 check('invalid total >=100% rejected', r.status===400, `${r.status} ${errMsg(r)}`);
 
 /* merchant register/approve (same flow as wiring-check) */
-r = await merch('POST','/v1/auth/register',{body:{business:'Commission Mart',email:'mart@kevpay.test',password:'MerchantPass123!'}});
+r = await merch('POST','/v1/auth/register',{body:{full_name:'Ama Serwaa',email:'mart@kevpay.test',phone:'0244123456',password:'MerchantPass123!'}});
 const testSecret=r.json?.test_keys?.secret;
 await merch('POST','/v1/apply',{body:{}});
-await merch('PATCH','/v1/apply',{body:{legal_name:'Commission Mart',trading_name:'Commission Mart',contact_name:'Ama',contact_phone:'0244123456',contact_email:'mart@kevpay.test',ghana_card_number:'GHA-123456789-0',sector:'retail',description:'x',expected_monthly_volume_minor:100000}});
-await merch('POST','/v1/apply/owners',{body:{full_name:'Ama',role:'director',ghana_card_number:'GHA-123456789-0',phone:'0244123456',email:'mart@kevpay.test'}});
+await merch('PATCH','/v1/apply',{body:{legal_name:'Commission Mart',trading_name:'Commission Mart',contact_name:'Ama',contact_phone:'0244123456',contact_email:'mart@kevpay.test',}});
+await merch('POST','/v1/apply/owners',{body:{full_name:'Ama',role:'director',phone:'0244123456',email:'mart@kevpay.test'}});
 const tinyJpeg='data:image/jpeg;base64,'+Buffer.from([0xff,0xd8,0xff,0xd9]).toString('base64');
-for(const d of ['ghana_card_front','ghana_card_back']) await merch('POST','/v1/apply/documents',{body:{doc_type:d,data:tinyJpeg,filename:d+'.jpg'}});
 await merch('POST','/v1/apply/accept-terms',{body:{documents:['merchant_terms','privacy_notice','acceptable_use']}});
 await merch('POST','/v1/apply/submit',{body:{}});
 r = await admin('GET','/v1/admin/applications?status=submitted');

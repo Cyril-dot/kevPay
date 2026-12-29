@@ -25,7 +25,7 @@ export default function TermsPage() {
         {
           heading: "Your account and approval",
           body: [
-            "You must give true, complete information when you apply — about yourself, your business and how customers can reach you — and keep it up to date. As part of approval we verify your identity, which includes Ghana Card verification, and we may ask for more information about your business before or after you start trading.",
+            "You must give true, complete information when you apply — about yourself, your business and how customers can reach you — and keep it up to date. We review every application before approval and may ask for more information before or after you start trading.",
             "Test keys may be available from sign-up so you can build and test. Live payments are only available once your account is approved. Approval is not guaranteed, and we may set limits on your account, ask further questions, or decline an application. You are responsible for everything done with your account, password and API keys, so keep them secret and tell us at once if you think they have been exposed.",
           ],
         },

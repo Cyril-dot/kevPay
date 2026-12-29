@@ -134,7 +134,7 @@ export async function handleMeRoutes(
     }
 
     const [merchant] = (await deps.sql`
-      SELECT public_id, legal_name, trading_name, business_reg_number, tin, country,
+      SELECT public_id, legal_name, trading_name, country,
              status, rolling_reserve_bps, settlement_delay_days,
              daily_volume_cap_minor::text AS daily_cap, per_txn_max_minor::text AS per_txn,
              kyb_reject_reason, suspended_reason
@@ -196,8 +196,6 @@ export async function handleMeRoutes(
         id: merchant.public_id,
         name: merchant.legal_name,
         tradingName: merchant.trading_name,
-        businessRegNumber: merchant.business_reg_number,
-        tin: merchant.tin,
         country: merchant.country,
         status: merchant.status,
         reserveBps: Number(merchant.rolling_reserve_bps ?? 0),
@@ -243,8 +241,6 @@ export async function handleMeRoutes(
       { key: "phone", scope: "user", max: 32, nullable: true },
       { key: "legal_name", scope: "business", max: 160, nullable: false },
       { key: "trading_name", scope: "business", max: 160, nullable: true },
-      { key: "business_reg_number", scope: "business", max: 64, nullable: true },
-      { key: "tin", scope: "business", max: 64, nullable: true },
     ] as const;
 
     const updates: Array<{ scope: string; key: string; value: string | null }> = [];
@@ -294,17 +290,11 @@ export async function handleMeRoutes(
     if (byKey.has("trading_name")) {
       await deps.sql`UPDATE merchants SET trading_name = ${byKey.get("trading_name")} WHERE id = ${merchantId}::uuid`;
     }
-    if (byKey.has("business_reg_number")) {
-      await deps.sql`UPDATE merchants SET business_reg_number = ${byKey.get("business_reg_number")} WHERE id = ${merchantId}::uuid`;
-    }
-    if (byKey.has("tin")) {
-      await deps.sql`UPDATE merchants SET tin = ${byKey.get("tin")} WHERE id = ${merchantId}::uuid`;
-    }
 
     deps.log("info", "merchant profile updated", { merchantId, fields: updates.map((u) => u.key) });
 
     const [merchant] = (await deps.sql`
-      SELECT public_id, legal_name, trading_name, business_reg_number, tin, country, status
+      SELECT public_id, legal_name, trading_name, country, status
       FROM merchants WHERE id = ${merchantId}::uuid
     `) as Array<Record<string, string | null>>;
     const [user] = (await deps.sql`
@@ -317,8 +307,6 @@ export async function handleMeRoutes(
         id: merchant.public_id,
         name: merchant.legal_name,
         tradingName: merchant.trading_name,
-        businessRegNumber: merchant.business_reg_number,
-        tin: merchant.tin,
         country: merchant.country,
         status: merchant.status,
       },

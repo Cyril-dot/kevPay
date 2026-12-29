@@ -26,8 +26,6 @@ function fakes(role: string | null) {
     public_id: 'mch_test123',
     legal_name: 'Old Ventures Ltd',
     trading_name: null,
-    business_reg_number: null,
-    tin: null,
     country: 'GH',
     status: 'active',
     rolling_reserve_bps: '0',
@@ -51,8 +49,6 @@ function fakes(role: string | null) {
     if (q.includes('UPDATE merchant_users SET phone')) { user.phone = values[0]; return []; }
     if (q.includes('UPDATE merchants SET legal_name')) { merchant.legal_name = values[0]; return []; }
     if (q.includes('UPDATE merchants SET trading_name')) { merchant.trading_name = values[0]; return []; }
-    if (q.includes('UPDATE merchants SET business_reg_number')) { merchant.business_reg_number = values[0]; return []; }
-    if (q.includes('UPDATE merchants SET tin')) { merchant.tin = values[0]; return []; }
     if (q.includes('FROM merchants WHERE id')) return [merchant];
     if (q.includes('FROM merchant_users WHERE id')) return [user];
     if (q.includes('FROM charges')) return [{ succeeded: '0', failed: '0', unresolved: '0', total: '0' }];
@@ -140,18 +136,14 @@ test('owner can update every profile field and it persists', async () => {
       phone: '024 412 3456',
       legal_name: 'Serwaa Ventures Ltd',
       trading_name: 'Serwaa Mart',
-      business_reg_number: 'CS123456789',
-      tin: 'C0012345678',
     });
     assert.equal(res.status, 200);
     const body = (await res.json()) as {
-      merchant: { name: string; tradingName: string | null; businessRegNumber: string | null; tin: string | null };
+      merchant: { name: string; tradingName: string | null };
       user: { fullName: string | null; phone: string | null } | null;
     };
     assert.equal(body.merchant.name, 'Serwaa Ventures Ltd');
     assert.equal(body.merchant.tradingName, 'Serwaa Mart');
-    assert.equal(body.merchant.businessRegNumber, 'CS123456789');
-    assert.equal(body.merchant.tin, 'C0012345678');
     assert.equal(body.user?.fullName, 'Ama Serwaa');
     assert.equal(body.user?.phone, '024 412 3456');
     assert.equal(f.merchant.legal_name, 'Serwaa Ventures Ltd');

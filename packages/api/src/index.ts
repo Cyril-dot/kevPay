@@ -9,7 +9,7 @@ export { handleMeRoutes } from './me.js';
 export type { MeDeps } from './me.js';
 export { handleOpsRoutes } from './ops.js';
 export type { OpsDeps } from './ops.js';
-export { handleApplyRoutes, GHANA_CARD_STEP, ghanaCardRequirements, missingRequirements, submissionBlockers } from './apply.js';
+export { handleApplyRoutes, missingRequirements, submissionBlockers } from './apply.js';
 export type { ApplyDeps, IdentityVendor, MissingRequirement } from './apply.js';
 export { SmileIdVendor } from './smile-id.js';
 export { buildProviders, describeProviders, ensureOneWalletProvider, applyOneWalletDefault, type BuiltProviders, type OneWalletRegistration } from './providers.js';

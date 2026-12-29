@@ -23,7 +23,7 @@ export default function PrivacyPage() {
           list: [
             "Account details: your name, email address, phone number and password (stored in protected form, never as plain text).",
             "Business details: business name, what you sell, contact details and payout mobile money number.",
-            "Identity verification: Ghana Card details and images you provide during approval, and the result of that verification.",
+            "Application details: your name, email and phone, and the result of our review.",
             "Payment records: amounts, dates, references, status, fees, and the customer phone number and account name shown by the mobile money network for each payment.",
             "Technical records: device, browser and log information needed to keep the service secure and working, including sign-in and API activity.",
           ],

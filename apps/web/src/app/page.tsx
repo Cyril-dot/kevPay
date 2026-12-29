@@ -244,7 +244,7 @@ export default function Home() {
               </span>
             </div>
             <p className="mt-5 flex flex-wrap items-center gap-x-5 gap-y-2 text-[0.88rem] font-medium text-[#4b5563]">
-              <span className="inline-flex items-center gap-1.5"><Check /> Ghana Card–verified merchants</span>
+              <span className="inline-flex items-center gap-1.5"><Check /> Reviewed merchants</span>
               <span className="inline-flex items-center gap-1.5"><Check /> Test keys from sign-up</span>
             </p>
           </div>

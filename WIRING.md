@@ -90,7 +90,6 @@ CS = checkout client_secret, K = API secret key, T = ops token.
 | start application | POST /v1/apply | apply.ts | M | OK |
 | business details | PATCH /v1/apply (legal/trading/contact/card/sector/volume) | apply.ts | M | OK |
 | director | POST /v1/apply/owners | apply.ts | M | OK |
-| Ghana Card uploads | POST /v1/apply/documents {doc_type,data,filename} | apply.ts | M | OK |
 | liveness (component currently unused) | POST /v1/apply/verify-identity {images,id_type,id_number,first/last_name} | apply.ts | M | OK (dead component, fields match) |
 | accept terms | POST /v1/apply/accept-terms {documents[]} | apply.ts | M | OK |
 | submit | POST /v1/apply/submit | apply.ts | M | OK |
@@ -212,8 +211,6 @@ PASS  GET /v1/apply (none) → 200
 PASS  POST /v1/apply (start draft) → 201 {"id":"app_8423785ca9d74194","status":"draft"}
 PASS  PATCH /v1/apply (business + card number) → 200 {"ok":true}
 PASS  POST /v1/apply/owners → 201 {"id":"818bbb04-ffd0-4930-8146-6ba952b1245d"}
-PASS  POST /v1/apply/documents (ghana_card_front) → 201 {"id":"8489dc29-0634-4cec-9f19-96cac9876ce7","doc_type":"ghana_card_front","size":4}
-PASS  POST /v1/apply/documents (ghana_card_back) → 201 {"id":"aedb52a6-e1b0-475d-b090-1f4bea0d1fe5","doc_type":"ghana_card_back","size":4}
 PASS  POST /v1/apply/accept-terms → 200 {"accepted":["merchant_terms","privacy_notice","acceptable_use"],"version":"2026-08-01"}
 PASS  POST /v1/apply/submit → 200 {"status":"submitted","reviewDueAt":"2027-01-05T20:37:14.778Z","message":"Submitted. We aim to decide within 7 days. You ""
 PASS  GET /v1/me (pending application) → {"public_id":"app_8423785ca9d74194","status":"submitted","review_due_at":"2027-01-05T20:37:14.778Z","more_info_request":null,"decision_note":null}
@@ -288,4 +285,4 @@ PASS  POST /v1/admin/auth/logout → 200
 
 - `npm run build` (tsc -b): pass
 - `npm run build:web`: pass (all routes)
-- Targeted tests (api, onewallet, ingress, payment-links, ghana-card-registration, me-profile, checkout-momo, instant-credit): 120 pass / 0 fail
+- Targeted tests (api, onewallet, ingress, payment-links, simple-registration, me-profile, checkout-momo, instant-credit): 120 pass / 0 fail

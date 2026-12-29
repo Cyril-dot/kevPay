@@ -13,8 +13,7 @@ import { DEMO_ME } from "@/lib/demo";
 export interface Me {
   merchant: {
     id: string; name: string; status: string;
-    tradingName?: string | null; businessRegNumber?: string | null;
-    tin?: string | null; country?: string | null;
+    tradingName?: string | null; country?: string | null;
     reserveBps: number; settlementDays: number;
     rejectReason: string | null; suspendedReason: string | null;
   } | null;

@@ -37,8 +37,6 @@ function ProfileDetailsForm({ me, onSaved }: { me: Me; onSaved: (name: string) =
   const [phone, setPhone] = useState(me.user?.phone ?? "");
   const [legalName, setLegalName] = useState(merchant.name ?? "");
   const [tradingName, setTradingName] = useState(merchant.tradingName ?? "");
-  const [regNumber, setRegNumber] = useState(merchant.businessRegNumber ?? "");
-  const [tin, setTin] = useState(merchant.tin ?? "");
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -50,7 +48,7 @@ function ProfileDetailsForm({ me, onSaved }: { me: Me; onSaved: (name: string) =
     setError(null);
     try {
       const r = await api<{
-        merchant: { name: string; tradingName: string | null; businessRegNumber: string | null; tin: string | null };
+        merchant: { name: string; tradingName: string | null };
         user: { fullName: string | null; phone: string | null } | null;
       }>("/me/profile", {
         method: "PATCH",
@@ -58,14 +56,12 @@ function ProfileDetailsForm({ me, onSaved }: { me: Me; onSaved: (name: string) =
           full_name: fullName,
           phone,
           ...(canEditBusiness
-            ? { legal_name: legalName, trading_name: tradingName, business_reg_number: regNumber, tin }
+            ? { legal_name: legalName, trading_name: tradingName }
             : {}),
         }),
       });
       setLegalName(r.merchant.name);
       setTradingName(r.merchant.tradingName ?? "");
-      setRegNumber(r.merchant.businessRegNumber ?? "");
-      setTin(r.merchant.tin ?? "");
       if (r.user) {
         setFullName(r.user.fullName ?? "");
         setPhone(r.user.phone ?? "");
@@ -91,20 +87,12 @@ function ProfileDetailsForm({ me, onSaved }: { me: Me; onSaved: (name: string) =
           <input className={INPUT} value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="e.g. 024 412 3456" autoComplete="tel" />
         </label>
         <label className="block min-w-0">
-          <span className={FIELD_LABEL}>Business legal name</span>
-          <input className={INPUT} value={legalName} onChange={(e) => setLegalName(e.target.value)} disabled={!canEditBusiness} placeholder="Registered business name" />
+          <span className={FIELD_LABEL}>Display name</span>
+          <input className={INPUT} value={legalName} onChange={(e) => setLegalName(e.target.value)} disabled={!canEditBusiness} placeholder="Name customers see" />
         </label>
         <label className="block min-w-0">
           <span className={FIELD_LABEL}>Trading name</span>
           <input className={INPUT} value={tradingName} onChange={(e) => setTradingName(e.target.value)} disabled={!canEditBusiness} placeholder="Name customers see, if different" />
-        </label>
-        <label className="block min-w-0">
-          <span className={FIELD_LABEL}>Business registration no.</span>
-          <input className={INPUT} value={regNumber} onChange={(e) => setRegNumber(e.target.value)} disabled={!canEditBusiness} placeholder="e.g. CS123456789" />
-        </label>
-        <label className="block min-w-0">
-          <span className={FIELD_LABEL}>TIN</span>
-          <input className={INPUT} value={tin} onChange={(e) => setTin(e.target.value)} disabled={!canEditBusiness} placeholder="Tax identification number" />
         </label>
       </div>
 

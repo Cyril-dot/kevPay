@@ -90,7 +90,7 @@ export class LocalStorage implements StorageBackend {
 /**
  * Postgres (migration 042, document_blobs). The production backend:
  * local disk does not survive a redeploy on the current hosting,
- * and a Ghana Card that vanishes between upload and review is
+ * and a document that vanishes between upload and review is
  * worse than no upload at all.
  *
  * What lands in the table is DocumentStore's AES-256-GCM
@@ -134,11 +134,7 @@ export class PostgresStorage implements StorageBackend {
 
 /** Documents we accept, and what each is for. */
 export const DOCUMENT_TYPES = {
-  ghana_card_front: "Ghana Card, front",
-  ghana_card_back: "Ghana Card, back",
   selfie: "Live selfie",
-  business_registration: "Business registration certificate",
-  tin_certificate: "TIN certificate",
   proof_of_address: "Proof of address",
   bank_statement: "Bank statement",
 } as const;
@@ -179,7 +175,7 @@ export class DocumentStore {
    *
    * The SHA-256 is of the PLAINTEXT, so two uploads of the same image are
    * detectable even though their ciphertexts differ. That matters: the same
-   * Ghana Card appearing under two different applications is worth a look.
+   * document appearing under two different applications is worth a look.
    */
   async put(bytes: Buffer, contentType: string): Promise<StoredObject> {
     if (bytes.length === 0) throw new Error("Empty file.");

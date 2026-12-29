@@ -9,9 +9,8 @@ import { Button } from "@/components/ui/Button";
 
 /**
  * The pre-dashboard: where a merchant lands after registration
- * and stays until the owner approves their Ghana Card
- * (owner order, 2026-12-13 — strict registration, no live
- * account before approval).
+ * and stays until the owner approves the application
+ * (simple registration, owner order 2026-12-29).
  *
  * Signed out goes to /login. Approved and active goes to
  * /dashboard. Everyone else sees exactly where they stand:
@@ -35,7 +34,6 @@ interface ApplyState {
   due: string | null;
   moreInfo: string | null;
   decisionNote: string | null;
-  cardUploaded: boolean;
   reviewDays: number;
 }
 
@@ -75,9 +73,6 @@ export default function PendingPage() {
             due: (a && str(a.review_due_at)) || m.application?.review_due_at || null,
             moreInfo: (a && str(a.more_info_request)) || m.application?.more_info_request || null,
             decisionNote: (a && str(a.decision_note)) || m.application?.decision_note || null,
-            cardUploaded:
-              docs.some((d) => d.doc_type === "ghana_card_front") &&
-              docs.some((d) => d.doc_type === "ghana_card_back"),
             reviewDays: r.reviewDays ?? 7,
           });
         } catch {
@@ -87,7 +82,6 @@ export default function PendingPage() {
               due: m.application?.review_due_at ?? null,
               moreInfo: m.application?.more_info_request ?? null,
               decisionNote: m.application?.decision_note ?? null,
-              cardUploaded: false,
               reviewDays: 7,
             });
           }
@@ -130,13 +124,13 @@ export default function PendingPage() {
             : "Not live yet";
 
   const sub = approved
-    ? "Your Ghana Card is approved. Your dashboard is ready."
+    ? "Your application is approved. Your dashboard is ready."
     : rejected
       ? "This application was not accepted. You can apply again."
       : moreInfo
         ? "One more thing from you, then we decide."
         : submitted
-          ? "We are checking your Ghana Card. No live payments until it is approved."
+          ? "We are reviewing your application. No live payments until it is approved."
           : draft || none
             ? "Your account exists. Your application is not submitted yet."
             : "Your account is not live yet. We will email you when it is.";
@@ -147,13 +141,8 @@ export default function PendingPage() {
     { label: "Account created", note: me?.user?.email ?? "You are signed in.", state: "done" },
     {
       label: "Application submitted",
-      note: submitted || moreInfo || rejected || approved ? "With our reviewer." : "Business details + agreement.",
+      note: submitted || moreInfo || rejected || approved ? "With our reviewer." : "Name, email, phone + agreement.",
       state: submitted || moreInfo || rejected || approved ? "done" : draft || none ? "now" : "todo",
-    },
-    {
-      label: "Ghana Card uploaded",
-      note: app?.cardUploaded ? "Front and back on file." : "Number, front and back photos.",
-      state: app?.cardUploaded ? "done" : draft || none || moreInfo ? "now" : "todo",
     },
     {
       label: "Under review",
@@ -161,7 +150,7 @@ export default function PendingPage() {
         ? "Waiting on you — see above."
         : due && submitted
           ? `We aim to decide by ${due.toLocaleDateString("en-GB", { day: "numeric", month: "long" })}.`
-          : `A person checks your card, within ${app?.reviewDays ?? 7} days.`,
+          : `A person reviews it, within ${app?.reviewDays ?? 7} days.`,
       state: approved ? "done" : rejected ? "bad" : submitted || moreInfo ? "now" : "todo",
     },
     {
@@ -339,7 +328,7 @@ export default function PendingPage() {
                         ? "Fix what went wrong and apply again. Your account stays."
                         : approved
                           ? "Sign in any time — your dashboard is live."
-                          : "Submit your application with your Ghana Card. Then we review it."}
+                          : "Submit your application. Then we review it."}
                 </p>
                 <p className="text-[0.88rem] text-[#4b5563]">
                   Test keys work meanwhile —{" "}

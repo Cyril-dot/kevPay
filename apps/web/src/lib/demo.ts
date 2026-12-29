@@ -29,8 +29,6 @@ export const DEMO_ME: Me = {
     name: "Ama's Mart",
     status: "active",
     tradingName: "Ama's Mart",
-    businessRegNumber: null,
-    tin: null,
     country: "GH",
     reserveBps: 0,
     settlementDays: 1,

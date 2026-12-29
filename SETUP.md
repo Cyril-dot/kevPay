@@ -247,27 +247,10 @@ however many payments you have taken.
 
 ---
 
-## 7. Identity verification
+## 7. Registration
 
-The face scan is Smile ID: liveness plus a match against the Ghana Card, checked
-against the ID authority database.
-
-Its keys are admin-set in the console, never env.
-
-**Without them configured, scans queue for a human reviewer rather than passing.** That is
-deliberate. A verification step that always succeeds is worse than none at all,
-because it looks like a control and is not one.
-
-Two things worth knowing about the design:
-
-**No biometric data is stored.** Frames go from the browser through our server to
-Smile ID and are never written to disk. Biometrics are *sensitive* personal data
-under the Data Protection Act, 2012, and the safest amount to hold is none. What
-lands in `identity_verifications` is the job reference and the answer.
-
-**A vendor rather than our own model.** Generic face matching has documented
-accuracy problems on darker skin. For an entirely Ghanaian user base that is not
-an edge case, it is the population.
+Simple: full name, email, phone, password. The application is
+reviewed and approved by an admin — no card or business paperwork.
 
 ---
 

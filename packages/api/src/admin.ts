@@ -116,10 +116,13 @@ export async function handleAuthRoutes(
     const body = await readJson(req);
     const email = String(body.email ?? "").trim().toLowerCase();
     const password = String(body.password ?? "");
-    const business = String(body.business ?? "").trim();
+    // Simple registration (owner order 2026-12-29): full name, email,
+    // phone, password. `business` is a legacy alias old clients send.
+    const fullName = String(body.full_name ?? body.name ?? body.business ?? "").trim();
+    const phone = String(body.phone ?? "").trim();
 
-    if (!email.includes("@") || !business) {
-      return send(res, 400, { error: { code: "invalid_input", message: "Business name and a valid email are required." } });
+    if (!email.includes("@") || !fullName || !phone) {
+      return send(res, 400, { error: { code: "invalid_input", message: "Full name, a valid email and phone are required." } });
     }
     if (password.length < 12) {
       return send(res, 400, {
@@ -136,8 +139,8 @@ export async function handleAuthRoutes(
     const pwHash = await hashPassword(password);
 
     await deps.sql`
-      INSERT INTO merchant_users (id, merchant_id, email, password_hash, role, full_name, email_verified_at)
-      VALUES (${userId}::uuid, NULL, ${email}, ${pwHash}, 'owner'::merchant_role, ${business}, now())
+      INSERT INTO merchant_users (id, merchant_id, email, password_hash, role, full_name, phone, email_verified_at)
+      VALUES (${userId}::uuid, NULL, ${email}, ${pwHash}, 'owner'::merchant_role, ${fullName}, ${phone}, now())
     `;
 
     const secret = mintApiKey("test", "secret");
@@ -157,7 +160,7 @@ export async function handleAuthRoutes(
     deps.log("info", "user registered", { userId });
 
     return send(res, 201, {
-      account: business,
+      account: fullName,
       status: "user",
       test_keys: { secret: secret.plaintext, publishable: publishable.plaintext },
       next: "Your test keys work now. Apply to become a merchant when you are ready to take real money.",

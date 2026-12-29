@@ -7,9 +7,7 @@ import { EmptyState, FilterChips, LoadingState, Notice, PageHeader, Pill } from 
 
 interface App {
   id: string; public_id: string; status: string; legal_name: string | null;
-  trading_name: string | null; business_type: string | null; sector: string | null;
-  tin: string | null; registration_number: string | null; website: string | null;
-  city: string | null; region: string | null; volume: string | null;
+  trading_name: string | null;
   submitted_at: string | null; review_due_at: string | null; created_at: string;
   email: string; full_name: string | null;
   owners: number; peps: number; id_passed: number; id_attempts: number; accounts: number;
@@ -150,9 +148,9 @@ export default function Applications() {
                   {!detail && <p className="text-[0.87rem] text-[#4b5563]">Loading details</p>}
                   {detail && (
                     <div className="grid gap-5">
-                      <Section title="Business">
+                      <Section title="Applicant">
                         <Facts pairs={([
-                          ["Registered name", a.legal_name],
+                          ["Name", a.legal_name ?? a.full_name],
                           ["Trading name", a.trading_name],
                           ["Applicant", a.email],
                           ["Contact", a.contact_name],
@@ -162,9 +160,11 @@ export default function Applications() {
                         ] as Array<[string, unknown]>).filter(([, v]) => v != null && v !== "")} />
                       </Section>
 
-                      <Section title="Documents">
-                        <Documents detail={detail} />
-                      </Section>
+                      {detail.documents.length > 0 && (
+                        <Section title="Documents">
+                          <Documents detail={detail} />
+                        </Section>
+                      )}
 
                       <Section title="Terms">
                         {detail.terms.length < 3 && <Warn>Terms not fully accepted (all 3 documents required). Cannot approve.</Warn>}
@@ -288,53 +288,21 @@ function Act({ children, onClick, busy, tone }: {
 }
 
 const DOC_LABELS: Record<string, string> = {
-  ghana_card_front: "Ghana Card — front",
-  ghana_card_back: "Ghana Card — back",
   selfie: "Selfie",
-  business_registration: "Business registration",
   proof_of_address: "Proof of address",
+  bank_statement: "Bank statement",
 };
 
 /**
- * The identity documents on this application, Ghana Card first.
+ * Documents on this application (only when any were uploaded).
  * Images load through the authenticated, access-logged view
  * endpoint (fetch with the session cookie → blob → object URL).
  * No public URLs ever touch an ID photo.
  */
 function Documents({ detail }: { detail: Detail }) {
-  const docs = [...detail.documents].sort((a, b) => {
-    const rank = (d: Record<string, unknown>) =>
-      d.doc_type === "ghana_card_front" ? 0 : d.doc_type === "ghana_card_back" ? 1 : 2;
-    return rank(a) - rank(b);
-  });
-  const owner = detail.owners.find((o) => o.ghana_card_number);
-  const cardNumber =
-    (detail.application.ghana_card_number as string | null) ??
-    (owner?.ghana_card_number as string | null) ??
-    null;
-  const hasFront = docs.some((d) => d.doc_type === "ghana_card_front");
-  const hasBack = docs.some((d) => d.doc_type === "ghana_card_back");
-
+  const docs = detail.documents;
   return (
     <div className="grid gap-3">
-      {cardNumber ? (
-        <Facts
-          pairs={[
-            ["Ghana Card number", cardNumber],
-            ...(owner?.full_name ? [["Card holder", String(owner.full_name)] as [string, unknown]] : []),
-          ]}
-        />
-      ) : (
-        <Warn>No Ghana Card number on file.</Warn>
-      )}
-      {(!hasFront || !hasBack) && (
-        <Warn>
-          Ghana Card incomplete: {!hasFront && !hasBack ? "front and back missing" : !hasFront ? "front missing" : "back missing"}.
-        </Warn>
-      )}
-      {docs.length === 0 && (
-        <p className="text-[0.86rem] text-[#4b5563]">No documents uploaded.</p>
-      )}
       <div className="grid gap-3 sm:grid-cols-2">
         {docs.map((d) => (
           <DocImage key={String(d.id)} doc={d} />

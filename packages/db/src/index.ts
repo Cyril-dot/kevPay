@@ -14,4 +14,3 @@ export * from './onewallet-settings.js';
 export * from './payout-repo.js';
 export * from './session-repo.js';
 export * from './documents.js';
-export * from './ghana-card.js';

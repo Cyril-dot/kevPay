@@ -233,7 +233,7 @@ r = await admin('POST', '/v1/admin/settings/onewallet/test', { body: {} });
 check('POST /v1/admin/settings/onewallet/test (unconfigured, honest)', r.status !== 200 || r.json.ok === false, `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
 
 /* ---------- merchant register → application → approve ---------- */
-r = await merch('POST', '/v1/auth/register', { body: { business: 'Wiring Mart', email: 'mart@kevpay.test', password: 'MerchantPass123!' } });
+r = await merch('POST', '/v1/auth/register', { body: { full_name: 'Ama Serwaa', email: 'mart@kevpay.test', phone: '0244123456', password: 'MerchantPass123!' } });
 check('POST /v1/auth/register', r.status === 201 && r.json.test_keys?.secret, `${r.status} test_keys issued`);
 const testSecret = r.json?.test_keys?.secret;
 r = await merch('GET', '/v1/me');
@@ -245,17 +245,10 @@ check('POST /v1/apply (start draft)', [200, 201].includes(r.status), `${r.status
 r = await merch('PATCH', '/v1/apply', { body: {
   legal_name: 'Wiring Mart', trading_name: 'Wiring Mart', contact_name: 'Ama Serwaa',
   contact_phone: '0244123456', contact_email: 'mart@kevpay.test',
-  ghana_card_number: 'GHA-123456789-0', sector: 'retail', description: 'wiring check',
-  expected_monthly_volume_minor: 100000,
 } });
-check('PATCH /v1/apply (business + card number)', r.status === 200, `${r.status} ${errMsg(r)}`);
-r = await merch('POST', '/v1/apply/owners', { body: { full_name: 'Ama Serwaa', role: 'director', ghana_card_number: 'GHA-123456789-0', phone: '0244123456', email: 'mart@kevpay.test' } });
+check('PATCH /v1/apply (simple fields)', r.status === 200, `${r.status} ${errMsg(r)}`);
+r = await merch('POST', '/v1/apply/owners', { body: { full_name: 'Ama Serwaa', role: 'director', phone: '0244123456', email: 'mart@kevpay.test' } });
 check('POST /v1/apply/owners', [200, 201].includes(r.status), `${r.status} ${errMsg(r)}`);
-const tinyJpeg = 'data:image/jpeg;base64,' + Buffer.from([0xff, 0xd8, 0xff, 0xd9]).toString('base64');
-for (const docType of ['ghana_card_front', 'ghana_card_back']) {
-  r = await merch('POST', '/v1/apply/documents', { body: { doc_type: docType, data: tinyJpeg, filename: `${docType}.jpg` } });
-  check(`POST /v1/apply/documents (${docType})`, [200, 201].includes(r.status) && r.json.id, `${r.status} ${errMsg(r)}`);
-}
 r = await merch('POST', '/v1/apply/accept-terms', { body: { documents: ['merchant_terms', 'privacy_notice', 'acceptable_use'] } });
 check('POST /v1/apply/accept-terms', r.status === 200, `${r.status} ${errMsg(r)}`);
 r = await merch('POST', '/v1/apply/submit', { body: {} });
