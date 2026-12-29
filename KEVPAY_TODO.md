@@ -2,7 +2,7 @@
 
 ## Repo + deploy
 - [x] Repo `Cyril-dot/kevPay` created by Chuks — push `main` (this build)
-- [ ] Web: Vercel project, Root Directory `apps/web`
+- [ ] Web: Vercel project, Root Directory `./` (root `vercel.json` builds `apps/web`, output `apps/web/.next`; `apps/web` root also works)
 - [ ] Backend: ONE service (API + ingress + worker, `Dockerfile`/`railway.json`/`render.yaml`), Postgres + Redis external — one instance only, never scale replicas
 - [ ] Migrations auto-apply on boot (incl. One Wallet settings) — no manual migrate/SQL; check `GET /health/ready` after deploy
 - [ ] Real domain + API host (docs/examples are env-driven `$KEVPAY_API_URL`, no fake domain in code)
