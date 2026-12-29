@@ -1,0 +1,17 @@
+{
+  "name": "@kevpay/service",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": "./dist/index.js"
+  },
+  "dependencies": {
+    "@kevpay/api": "*",
+    "@kevpay/db": "*",
+    "@kevpay/ingress": "*",
+    "@kevpay/queue": "*",
+    "@kevpay/provider-onewallet": "*"
+  }
+}

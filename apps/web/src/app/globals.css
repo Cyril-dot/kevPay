@@ -1,0 +1,195 @@
+@import "tailwindcss";
+
+/* ==========================================================
+   KEVPAY DESIGN TOKENS  (v4 - generic neutral)
+
+   A plain, neutral system: white / light-gray surfaces,
+   dark-gray primary actions, standard system type. No brand
+   colour anywhere — green/gold tokens below are kept only
+   as unused legacy names (nothing references them) and the
+   one functional green (#15803d) lives where a status
+   carries meaning (Paid, succeeded), never as decoration.
+
+   HOW THE PALETTE IS USED
+   - Dark gray is the primary: headings, CTAs, dark panels.
+   - Light gray is the surface: tints, borders, hover states.
+   - Standard blue is the link colour.
+   - Error red appears only where it means something.
+   ========================================================== */
+
+@theme {
+  /* ---- primitive ---- */
+  --color-paper: #ffffff;
+
+  --color-flag-red: #e5484d;   /* error */
+
+  --color-ink: #111827;
+  --color-ink-2: #4b5563;
+  --color-ink-3: #6b7280;
+
+  /* ---- semantic ---- */
+  --color-bg: var(--color-paper);
+  --color-fg: var(--color-ink);
+  --color-fg-dim: var(--color-ink-2);
+  --color-accent: #d92d20;
+  --color-success: #15803d;
+  --color-warning: #e8a13a;
+  --color-error: #e5484d;
+  --color-info: #111827;
+
+  /* ---- type ---- */
+  --font-display: system-ui, sans-serif;
+  --font-body: var(--font-geist), system-ui, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, monospace;
+}
+
+html { scroll-behavior: smooth; }
+
+/*
+ * MOBILE OVERFLOW FIX (2026)
+ *
+ * There was no overflow-x guard anywhere on html/body. Any single
+ * element wider than the viewport — a flex row that refuses to wrap, a
+ * long unbroken string in a narrow column, a fixed-width badge — pushed
+ * the ENTIRE page wider than 100vw and the browser showed a horizontal
+ * scrollbar for the whole site. That is what "the homepage is
+ * overflowing on mobile" actually was: not one broken component, but
+ * the absence of a backstop that contains whichever component
+ * overflows on a given viewport.
+ *
+ * This does not fix the underlying elements that are too wide — those
+ * are fixed individually in their own files — but it stops one long
+ * line of pricing copy or one unwrapped badge from dragging the whole
+ * page sideways while those are found. Every layout on this site is
+ * intentionally vertical-scroll-only; nothing should ever need
+ * horizontal scroll at the page level. Horizontally-scrolling elements
+ * that ARE deliberate (the dashboard's payments table, the network
+ * strip on narrow phones) use their own explicit `overflow-x-auto` on
+ * an inner element, which this rule does not affect.
+ */
+html, body {
+  overflow-x: hidden;
+  max-width: 100%;
+}
+
+body {
+  background: var(--color-paper);
+  color: var(--color-ink);
+  font-family: var(--font-body);
+  -webkit-font-smoothing: antialiased;
+}
+
+*:focus-visible {
+  outline: 3px solid #d92d20;
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* System type throughout: heavy weights, tight tracking,
+   uppercase-free. Headlines at 800 read loud and modern;
+   sub-headings at 700. No serif anywhere on the site. */
+.type-display {
+  font-family: var(--font-display);
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 1.02;
+}
+.type-heading {
+  font-family: var(--font-display);
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  line-height: 1.08;
+}
+.type-label {
+  font-family: var(--font-display);
+  font-weight: 600;
+  letter-spacing: 0em;
+}
+.type-mono {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.eyebrow {
+  font-family: var(--font-mono);
+  font-size: 0.7rem;
+  letter-spacing: 0.16em;
+  text-transform: uppercase;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* ==========================================================
+   TOASTS (dashboard)
+
+   Entry is a keyframe: rise 10px, settle from 98% scale, fade
+   in, on the classic ease-out used across the product. Exit is
+   a plain transition driven by a class swap in Toasts.tsx.
+   The reduced-motion rule at the top of this file collapses
+   both to instant.
+   ========================================================== */
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(10px) scale(0.98); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+.toast-enter {
+  animation: toast-in 0.32s cubic-bezier(0.22, 0.9, 0.3, 1) both;
+}
+
+/* Dot grid texture for the dark brand panels. */
+.bg-dotgrid {
+  background-image: radial-gradient(circle, rgba(255, 255, 255, 0.16) 1px, transparent 1.4px);
+  background-size: 22px 22px;
+}
+
+/* ==========================================================
+   DASHBOARD BUTTON PRIMITIVES
+   Used by the payment-links page and the account QR card.
+   These were referenced as classes before they existed — the
+   buttons rendered unstyled (near-invisible on the deep
+   dashboard surfaces) until they were defined here.
+   ========================================================== */
+.btn-primary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border-radius: 999px;
+  background: #d92d20;
+  color: #ffffff;
+  font-weight: 600;
+  line-height: 1.2;
+  padding: 0.72rem 1.5rem;
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  box-shadow: 0 12px 26px rgba(217, 45, 32, 0.35);
+  cursor: pointer;
+  transition: background 0.15s ease, transform 0.1s ease;
+}
+.btn-primary:hover { background: #b42318; }
+.btn-primary:active { transform: scale(0.98); }
+
+.btn-ghost {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.5rem;
+  border-radius: 999px;
+  background: transparent;
+  /* Every use sits on a white card — the old pale-mint text on a
+     near-invisible white border was unreadable there. */
+  color: #111827;
+  font-weight: 500;
+  line-height: 1.2;
+  padding: 0.55rem 1.1rem;
+  border: 1px solid #e5e7eb;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease, background 0.15s ease;
+}
+.btn-ghost:hover { border-color: #9ca3af; color: #111827; background: #f3f4f6; }

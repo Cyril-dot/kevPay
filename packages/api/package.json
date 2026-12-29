@@ -1,0 +1,23 @@
+{
+  "name": "@kevpay/api",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": "./dist/index.js"
+  },
+  "dependencies": {
+    "@kevpay/db": "*",
+    "@kevpay/identity": "*",
+    "@kevpay/providers-contract": "*",
+    "@kevpay/providers-shared": "*",
+    "@kevpay/provider-mock": "*",
+    "@kevpay/provider-nalo": "*",
+    "@kevpay/provider-flutterwave": "*",
+    "@kevpay/provider-expresspay": "*",
+    "@kevpay/provider-rushpay": "*",
+    "@kevpay/provider-yebeck": "*",
+    "@kevpay/provider-onewallet": "*"
+  }
+}

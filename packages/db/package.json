@@ -1,0 +1,12 @@
+{
+  "name": "@kevpay/db",
+  "version": "0.1.0",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": { ".": "./dist/index.js" },
+  "dependencies": {
+    "@kevpay/ledger": "*",
+    "@neondatabase/serverless": "^1.0.0"
+  }
+}
