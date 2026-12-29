@@ -10,23 +10,24 @@
 - [ ] Set `KEVPAY_API_URL` (web rewrite) + `NEXT_PUBLIC_KEVPAY_API_URL` to real API host
 - [ ] Set `PUBLIC_CALLBACK_BASE_URL` + `CHECKOUT_BASE_URL` to real hosts
 
-## Env (key lines only — values in host dashboard, never in repo)
+## Env (DEMO values below — replace with real backend/Vercel URLs + real secrets after hosting; real values in host dashboard, never in repo)
 ```
-DATABASE_URL=
-DIRECT_DATABASE_URL=
-UPSTASH_REDIS_REST_URL=
-UPSTASH_REDIS_REST_TOKEN=
-CREDENTIAL_VAULT_KEY=
-KEVPAY_API_URL=
-NEXT_PUBLIC_KEVPAY_API_URL=
-NEXT_PUBLIC_SITE_URL=
-PUBLIC_CALLBACK_BASE_URL=
-CHECKOUT_BASE_URL=
-FRONTEND_URL=
-CORS_ORIGINS=
+DATABASE_URL=postgresql://demo:change-me-demo@ep-demo-pooler.region.aws.neon.tech/neondb?sslmode=require
+DIRECT_DATABASE_URL=postgresql://demo:change-me-demo@ep-demo.region.aws.neon.tech/neondb?sslmode=require
+UPSTASH_REDIS_REST_URL=https://your-instance.upstash.io
+UPSTASH_REDIS_REST_TOKEN=change-me-demo
+CREDENTIAL_VAULT_KEY=change-me-demo-generate-32-byte-base64
+KEVPAY_API_URL=https://your-kevpay-backend.onrender.com
+NEXT_PUBLIC_KEVPAY_API_URL=https://your-kevpay-backend.onrender.com
+NEXT_PUBLIC_SITE_URL=https://your-kevpay.vercel.app
+PUBLIC_CALLBACK_BASE_URL=https://your-kevpay-backend.onrender.com
+CHECKOUT_BASE_URL=https://your-kevpay.vercel.app
+FRONTEND_URL=https://your-kevpay.vercel.app
+CORS_ORIGINS=https://your-kevpay.vercel.app
 KEVPAY_MODE=live
 NODE_ENV=production
 ```
+Web env for Vercel paste (demo — update after hosting): `KEVPAY_API_URL`, `NEXT_PUBLIC_KEVPAY_API_URL`, `NEXT_PUBLIC_SITE_URL` as above.
 Backend env is set ONCE on the one backend service (web env on Vercel).
 Never set `WORKER_IN_API=false` in production — worker runs in-process.
 Gateway keys are admin-set in the console, not env. `ONEWALLET_API_KEY` env is fallback only.
