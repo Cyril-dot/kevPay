@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { WithdrawalRate } from "@/components/home/LivePricing";
 import type { ReactNode } from "react";
 import Link from "next/link";
 import { motion, AnimatePresence, useReducedMotion } from "motion/react";
@@ -803,7 +804,7 @@ export default function RegisterPage() {
               {/* The left panel carries the fixed-5% note on desktop;
                   on mobile it shows here, where the old field was. */}
               <p className="lg:hidden rounded-xl border border-[#d1d5db] bg-[#f3f4f6] px-3.5 py-2.5 text-[0.85rem] text-[#374151] leading-relaxed">
-                Withdrawal commission is fixed at 5% for every merchant — nothing to request.
+                Withdrawal commission is <WithdrawalRate /> for every merchant — nothing to request.
               </p>
               <div className="grid gap-5 sm:grid-cols-2">
                 <Field
@@ -1113,10 +1114,10 @@ function SplitShell({
 
           <div className="rounded-2xl border border-white/25 bg-black/25 backdrop-blur-md px-4 py-3.5 mt-8">
             <p className="type-label text-[0.8rem] text-white">
-              Withdrawal commission — fixed at 5%
+              Withdrawal commission — <WithdrawalRate />
             </p>
             <p className="text-[0.85rem] text-white/85 leading-relaxed mt-1">
-              Every merchant pays the same 5% on withdrawals. There is no rate to request, so the
+              Every merchant pays the same <WithdrawalRate /> on withdrawals. There is no rate to request, so the
               form does not ask for one.
             </p>
           </div>

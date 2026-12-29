@@ -372,7 +372,7 @@ page and the prompt show your business name, never the gateway's.
 
 ## Fees
 
-Three numbers, all settled and code-matched:
+Rates are set by kevPay admin and can change; read the current rates any time from the public `GET /v1/pricing` (no auth). Defaults below; your effective withdrawal rate is also on `GET /v1/me/withdrawal-fee`. Rates pinned on a charge at creation never change for that charge.
 
 - **3% on top of each payment, paid by the customer.** You ask for GH₵100; the customer
   is prompted GH₵103. The create response shows both: `amount` is the grossed total,
@@ -400,7 +400,7 @@ is parked for a human to review. If you reconcile against our
 figures, use the **requested** amount (`merchant_amount`, and
 `data.amount` in the webhook), never the grossed total.
 
-That is the manual move. An automatic withdrawal takes 5% commission **plus** a 2%
+That is the manual move. An automatic withdrawal takes the withdrawal commission **plus** the payout platform fee (default 5% + 2%)
 platform fee in one stored total (GH₵1,000 → GH₵50.00 + GH₵20.00 → GH₵930.00).
 The automatic figure does not appear in the dashboard's "5% commission earned" hero —
 that figure is the sum of manual-move commission only, so the 2% platform fee is never

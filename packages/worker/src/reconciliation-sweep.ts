@@ -84,7 +84,7 @@ export interface ReconciliationReport {
 }
 
 export interface ReconciliationDeps {
-  readonly payments: Pick<PaymentsRepo, 'findChargesForSweep' | 'findManualReviewMismatchCharges' | 'openReviewItem' | 'getFeeOverride' | 'updateChargeStatus' | 'schedulePoll'>;
+  readonly payments: Pick<PaymentsRepo, 'findChargesForSweep' | 'findManualReviewMismatchCharges' | 'openReviewItem' | 'getFeeOverride' | 'updateChargeStatus' | 'schedulePoll' | "commissionSettings">;
   readonly ledger: Pick<LedgerRepo, 'entryExists' | 'writeEntry'>;
   readonly providers: Map<string, PaymentProvider>;
   readonly poller: Pick<StatusPoller, 'pollOne'>;
@@ -434,10 +434,10 @@ export class ReconciliationSweep {
         // status-poller.ts): the pinned customer fee when the charge
         // carries one, the standard settlement config otherwise.
         const fees = charge.kevpayFeeMinorPinned != null
-          ? pinnedSettlementFees(charge.amountMinor, charge.kevpayFeeMinorPinned)
+          ? pinnedSettlementFees(charge.amountMinor, charge.kevpayFeeMinorPinned, charge.settlementFeeBpsPinned ?? ((await this.deps.payments.commissionSettings?.())?.settlementFeeBps ?? 100))
           : calculateFees(
               charge.amountMinor,
-              resolveSettlementFeeConfig(this.deps.feeConfig, await this.deps.payments.getFeeOverride(charge.merchantId)),
+              resolveSettlementFeeConfig(this.deps.feeConfig, await this.deps.payments.getFeeOverride(charge.merchantId), ((await this.deps.payments.commissionSettings?.())?.settlementFeeBps ?? 100)),
             );
         const entry = collectionSucceeded({
           merchantId: charge.merchantId,

@@ -8,6 +8,7 @@ import { Rows, Money, LiveMark, GhostButton } from "@/components/dashboard/bits"
 import { KevAvatar, useKevAvatar } from "@/components/dashboard/KevAvatar";
 import { AccountQr } from "@/components/dashboard/AccountQr";
 import { api, ApiError } from "@/lib/api";
+import { useEffect } from "react";
 
 /**
  * Account — the merchant's own page: profile, verification
@@ -20,6 +21,13 @@ import { api, ApiError } from "@/lib/api";
 
 const INPUT = "w-full bg-white border border-gray-200 rounded-xl px-3.5 py-2.5 text-sm text-gray-900 placeholder:text-gray-500 outline-none focus:border-gray-400 focus:ring-2 focus:ring-gray-900/15 disabled:opacity-50";
 const FIELD_LABEL = "type-mono text-[0.6rem] tracking-[0.12em] uppercase text-gray-500 mb-1.5 block";
+
+function EffectiveRates() {
+  const [r, setR] = useState<{ customer_fee_percent?: number; settlement_fee_percent?: number; withdrawal_fee_percent?: number } | null>(null);
+  useEffect(() => { api("/me/withdrawal-fee").then((v) => setR(v as never)).catch(() => {}); }, []);
+  if (!r) return <>Loading your rates…</>;
+  return <>{r.customer_fee_percent ?? 3}% paid by your customer on top, {r.settlement_fee_percent ?? 1}% deducted at settlement, {r.withdrawal_fee_percent ?? 5}% on withdrawals</>;
+}
 
 function ProfileDetailsForm({ me, onSaved }: { me: Me; onSaved: (name: string) => void }) {
   const merchant = me.merchant!;
@@ -302,7 +310,7 @@ export default function Account() {
           <div className={ROW}>
             <dt className="type-mono text-[0.6rem] tracking-[0.12em] uppercase text-gray-500 sm:pt-1">Fee per payment</dt>
             <dd className={`${ROW_VALUE} type-mono text-[0.92rem] sm:text-[0.98rem] text-gray-900`}>
-              3% paid by your customer on top, plus 1% deducted when a payment settles
+              <EffectiveRates />
             </dd>
           </div>
           <div className={ROW}>

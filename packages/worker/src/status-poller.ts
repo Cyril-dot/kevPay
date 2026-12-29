@@ -371,10 +371,10 @@ export class StatusPoller {
     // settlement — charged on withdrawals since 2026-10-07 — gateway
     // portion the same hard-coded GATEWAY_FEE_BPS).
     const fees = charge.kevpayFeeMinorPinned != null
-      ? pinnedSettlementFees(charge.amountMinor, charge.kevpayFeeMinorPinned)
+      ? pinnedSettlementFees(charge.amountMinor, charge.kevpayFeeMinorPinned, charge.settlementFeeBpsPinned ?? ((await this.deps.payments.commissionSettings?.())?.settlementFeeBps ?? 100))
       : calculateFees(
           charge.amountMinor,
-          resolveSettlementFeeConfig(this.deps.feeConfig, await this.deps.payments.getFeeOverride(charge.merchantId)),
+          resolveSettlementFeeConfig(this.deps.feeConfig, await this.deps.payments.getFeeOverride(charge.merchantId), ((await this.deps.payments.commissionSettings?.())?.settlementFeeBps ?? 100)),
         );
 
     let resolutionChanged = false;

@@ -76,7 +76,7 @@ export default function AdminOverview() {
     <div className="grid gap-6 sm:gap-8">
       {/* ── Hero ───────────────────────────────────────────────────────
           Money first: what the platform made today, and the total
-          5% commission kept from withdrawals. Merchant counts sit
+          Commission kept from withdrawals. Merchant counts sit
           below as secondary stats. Light card, dark text — the old
           dark-gradient band is gone (its text was unreadable). */}
       <section className="bg-white border border-[#e5e7eb] rounded-2xl sm:rounded-3xl p-5 sm:p-7 shadow-[0_18px_50px_rgba(17,24,39,0.08)]">
@@ -102,11 +102,11 @@ export default function AdminOverview() {
             <div className="type-display text-[1.9rem] sm:text-[2.2rem] leading-none text-[#111827]">
               {formatMoney(s.commissionTotalMinor, "GHS")}
             </div>
-            <div className="type-mono text-[0.62rem] uppercase tracking-[0.1em] text-[#111827] mt-2">5% commission earned</div>
+            <div className="type-mono text-[0.62rem] uppercase tracking-[0.1em] text-[#111827] mt-2">Commission earned</div>
             {/* The base the commission was taken from, next to the
                 figure: it is 5% of WITHDRAWALS, all time — not 5% of
                 "Made today" next to it (owner order, 2026-11-27). */}
-            <div className="text-[0.82rem] text-[#4b5563] mt-1">5% of {formatMoney(s.withdrawnTotalMinor, "GHS")} withdrawn · all time</div>
+            <div className="text-[0.82rem] text-[#4b5563] mt-1">of {formatMoney(s.withdrawnTotalMinor, "GHS")} withdrawn · all time</div>
           </div>
         </div>
 

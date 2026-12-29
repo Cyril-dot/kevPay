@@ -58,6 +58,8 @@ export interface ChargeRow {
    * as "compute the fee normally," never as zero.
    */
   kevpayFeeMinorPinned: bigint | null;
+  /** Settlement % pinned at creation (admin-variable); null = legacy, use current admin rate. */
+  settlementFeeBpsPinned?: number | null;
 }
 
 export interface RawCallbackInput {
@@ -172,7 +174,7 @@ export class PaymentsRepo {
     const rows = (await this.sql`
       SELECT c.id, c.public_id, c.intent_id, c.merchant_id, c.mode,
              c.amount_minor::text AS amount, c.currency, c.status, c.settled_provider_key,
-             c.kevpay_fee_minor::text AS kevpay_fee_minor_pinned,
+             c.kevpay_fee_minor::text AS kevpay_fee_minor_pinned, c.settlement_fee_bps_pinned,
              i.public_id AS intent_public_id, i.reference
       FROM provider_attempts pa
       JOIN charges c ON c.id = pa.charge_id
@@ -200,6 +202,12 @@ export class PaymentsRepo {
    *
    * NULL on a field means "no override" for that field.
    */
+  /** Admin commission settings, read fresh (no cache) every call. */
+  async commissionSettings() {
+    const { getCommissionSettings } = await import('./platform-settings.js');
+    return getCommissionSettings(this.sql);
+  }
+
   async getFeeOverride(merchantId: string): Promise<{ kevpayBps: number | null; reserveBps: number | null } | null> {
     const rows = (await this.sql`
       SELECT fee_kevpay_bps_override, fee_reserve_bps_override
@@ -213,7 +221,7 @@ export class PaymentsRepo {
     const rows = (await this.sql`
       SELECT c.id, c.public_id, c.intent_id, c.merchant_id, c.mode,
              c.amount_minor::text AS amount, c.currency, c.status, c.settled_provider_key,
-             c.kevpay_fee_minor::text AS kevpay_fee_minor_pinned,
+             c.kevpay_fee_minor::text AS kevpay_fee_minor_pinned, c.settlement_fee_bps_pinned,
              i.public_id AS intent_public_id, i.reference, i.next_action
       FROM charges c
       JOIN payment_intents i ON i.id = c.intent_id
@@ -524,6 +532,7 @@ export class PaymentsRepo {
      * rule via resolveSettlementFeeConfig.
      */
     pinnedkevPayFeeMinor?: bigint;
+    pinnedSettlementFeeBps?: number;
   }): Promise<{
     intentId: string;
     chargeId: string;
@@ -584,12 +593,12 @@ export class PaymentsRepo {
       `,
       sql`
         INSERT INTO charges
-          (id, public_id, intent_id, merchant_id, mode, amount_minor, currency, status, kevpay_fee_minor)
+          (id, public_id, intent_id, merchant_id, mode, amount_minor, currency, status, kevpay_fee_minor, settlement_fee_bps_pinned)
         VALUES
           (${chargeId}::uuid, ${chargePublicId}, ${intentId}::uuid, ${input.merchantId}::uuid,
            ${input.mode}::api_mode, ${input.amountMinor.toString()}::bigint, ${input.currency},
            ${initialStatus}::payment_status,
-           ${input.pinnedkevPayFeeMinor != null ? input.pinnedkevPayFeeMinor.toString() : null}::bigint)
+           ${input.pinnedkevPayFeeMinor != null ? input.pinnedkevPayFeeMinor.toString() : null}::bigint, ${input.pinnedSettlementFeeBps ?? null}::int)
       `,
       ...attemptInsert,
     ]);
@@ -705,7 +714,7 @@ export class PaymentsRepo {
     const rows = (await this.sql`
       SELECT c.id, c.public_id, c.intent_id, c.merchant_id, c.mode,
              c.amount_minor::text AS amount, c.currency, c.status, c.settled_provider_key,
-             c.kevpay_fee_minor::text AS kevpay_fee_minor_pinned,
+             c.kevpay_fee_minor::text AS kevpay_fee_minor_pinned, c.settlement_fee_bps_pinned,
              c.poll_attempts, c.created_at,
              i.public_id AS intent_public_id, i.reference,
              pa.provider_key, pa.provider_ref
@@ -804,7 +813,7 @@ export class PaymentsRepo {
     const rows = (await this.sql`
       SELECT c.id, c.public_id, c.intent_id, c.merchant_id, c.mode,
              c.amount_minor::text AS amount, c.currency, c.status, c.settled_provider_key,
-             c.kevpay_fee_minor::text AS kevpay_fee_minor_pinned,
+             c.kevpay_fee_minor::text AS kevpay_fee_minor_pinned, c.settlement_fee_bps_pinned,
              c.poll_attempts, c.created_at, c.last_polled_at,
              i.public_id AS intent_public_id, i.reference,
              pa.provider_key, pa.provider_ref
@@ -859,7 +868,7 @@ export class PaymentsRepo {
     const rows = (await this.sql`
       SELECT c.id, c.public_id, c.intent_id, c.merchant_id, c.mode,
              c.amount_minor::text AS amount, c.currency, c.status, c.settled_provider_key,
-             c.kevpay_fee_minor::text AS kevpay_fee_minor_pinned,
+             c.kevpay_fee_minor::text AS kevpay_fee_minor_pinned, c.settlement_fee_bps_pinned,
              c.poll_attempts, c.created_at,
              i.public_id AS intent_public_id, i.reference,
              pa.provider_key, pa.provider_ref
@@ -919,7 +928,7 @@ export class PaymentsRepo {
     const rows = (await this.sql`
       SELECT c.id, c.public_id, c.intent_id, c.merchant_id, c.mode,
              c.amount_minor::text AS amount, c.currency, c.status, c.settled_provider_key,
-             c.kevpay_fee_minor::text AS kevpay_fee_minor_pinned,
+             c.kevpay_fee_minor::text AS kevpay_fee_minor_pinned, c.settlement_fee_bps_pinned,
              c.poll_attempts, c.created_at,
              i.public_id AS intent_public_id, i.reference,
              pa.provider_key, pa.provider_ref
@@ -1047,6 +1056,7 @@ function mapCharge(r: Record<string, unknown>): ChargeRow {
     settledProviderKey: (r.settled_provider_key as string) ?? null,
     nextAction: r.next_action ?? null,
     kevpayFeeMinorPinned: r.kevpay_fee_minor_pinned != null ? BigInt(r.kevpay_fee_minor_pinned as string) : null,
+    settlementFeeBpsPinned: r.settlement_fee_bps_pinned != null ? Number(r.settlement_fee_bps_pinned) : null,
   };
 }
 
@@ -1123,8 +1133,8 @@ export const MAX_DEPOSIT_MINOR = 500_000;
  * deduction from the grossed amount: (requested + fee) − pinned fee
  * − 1% of requested = 99% of requested credited.
  */
-export function customerFeeMinor(requestedMinor: bigint): bigint {
-  return (requestedMinor * BigInt(CUSTOMER_FEE_BPS)) / 10_000n;
+export function customerFeeMinor(requestedMinor: bigint, bps: number = CUSTOMER_FEE_BPS): bigint {
+  return (requestedMinor * BigInt(bps)) / 10_000n;
 }
 
 /**
@@ -1140,11 +1150,12 @@ export function customerFeeMinor(requestedMinor: bigint): bigint {
 export function pinnedSettlementFees(
   amountMinor: bigint,
   pinnedFeeMinor: bigint,
+  settlementBps: number = GATEWAY_FEE_BPS,
 ): { kevpayMinor: bigint; gatewayMinor: bigint; reserveMinor: bigint } {
   const requestedMinor = amountMinor - pinnedFeeMinor;
   return {
     kevpayMinor: pinnedFeeMinor,
-    gatewayMinor: (requestedMinor * BigInt(GATEWAY_FEE_BPS)) / 10_000n,
+    gatewayMinor: (requestedMinor * BigInt(settlementBps)) / 10_000n,
     reserveMinor: 0n,
   };
 }
@@ -1272,9 +1283,10 @@ export function resolveFeeConfig(
 export function resolveSettlementFeeConfig(
   base: { kevpayBps: number; gatewayBps: number; reserveBps: number; capMinor?: bigint | null },
   override: { kevpayBps: number | null; reserveBps: number | null } | null,
+  settlementBps: number = GATEWAY_FEE_BPS,
 ): { kevpayBps: number; gatewayBps: number; reserveBps: number; capMinor?: bigint | null } {
   const resolved = resolveFeeConfig(base, override);
-  return { ...resolved, kevpayBps: 0, gatewayBps: GATEWAY_FEE_BPS, reserveBps: 0 };
+  return { ...resolved, kevpayBps: 0, gatewayBps: settlementBps, reserveBps: 0 };
 }
 
 /**
@@ -1295,8 +1307,9 @@ export function resolveSettlementFeeConfig(
 export function resolveWithdrawalCommissionBps(input: {
   overrideBps?: number | null;
   requestedBps?: number | null;
+  defaultBps?: number | null;
 }): number {
-  return input.overrideBps ?? input.requestedBps ?? DEFAULT_WITHDRAWAL_COMMISSION_BPS;
+  return input.overrideBps ?? input.requestedBps ?? input.defaultBps ?? DEFAULT_WITHDRAWAL_COMMISSION_BPS;
 }
 
 /**
@@ -1361,13 +1374,13 @@ export const PAYOUT_PLATFORM_FEE_BPS = 200;
  */
 export function calculatePayoutSplit(
   grossMinor: bigint,
-  cfg: { bps: number; capMinor?: bigint | null },
+  cfg: { bps: number; capMinor?: bigint | null; platformFeeBps?: number },
 ): { commissionMinor: bigint; platformFeeMinor: bigint; totalFeeMinor: bigint; netMinor: bigint } {
   const { commissionMinor } = calculateWithdrawalCommission(grossMinor, {
     bps: cfg.bps,
     capMinor: cfg.capMinor ?? null,
   });
-  const platformFeeMinor = (grossMinor * BigInt(PAYOUT_PLATFORM_FEE_BPS)) / 10_000n;
+  const platformFeeMinor = (grossMinor * BigInt(cfg.platformFeeBps ?? PAYOUT_PLATFORM_FEE_BPS)) / 10_000n;
   const totalFeeMinor = commissionMinor + platformFeeMinor;
   const netMinor = grossMinor - totalFeeMinor;
   if (netMinor <= 0n) {

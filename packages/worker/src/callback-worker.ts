@@ -335,10 +335,10 @@ export class CallbackWorker {
     // platform fee into a settlement. Only the reserve withholding and
     // the fee cap still flow from config/override.
     const fees = charge.kevpayFeeMinorPinned != null
-      ? pinnedSettlementFees(charge.amountMinor, charge.kevpayFeeMinorPinned)
+      ? pinnedSettlementFees(charge.amountMinor, charge.kevpayFeeMinorPinned, charge.settlementFeeBpsPinned ?? ((await this.deps.payments.commissionSettings?.())?.settlementFeeBps ?? 100))
       : calculateFees(
           charge.amountMinor,
-          resolveSettlementFeeConfig(this.deps.feeConfig, await this.deps.payments.getFeeOverride(charge.merchantId)),
+          resolveSettlementFeeConfig(this.deps.feeConfig, await this.deps.payments.getFeeOverride(charge.merchantId), ((await this.deps.payments.commissionSettings?.())?.settlementFeeBps ?? 100)),
         );
 
     // 6. Move the status. The database refuses illegal transitions.

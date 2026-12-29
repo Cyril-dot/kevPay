@@ -3,6 +3,7 @@
 import { useEffect, useState, useCallback } from "react";
 import { api, ApiError, ghs } from "@/lib/api";
 import { Dialog, DialogActions, DialogButton } from "@/components/admin/Dialog";
+import { fetchPricing } from "@/components/home/LivePricing";
 import { EmptyState, FilterChips, LoadingState, Notice, PageHeader, Pill } from "@/components/admin/ui";
 
 interface Merchant {
@@ -55,6 +56,8 @@ export default function MerchantsPage() {
   const [role, setRole] = useState<string | null>(null);
   const [reasonFor, setReasonFor] = useState<ReasonAction | null>(null);
   const [feesFor, setFeesFor] = useState<Merchant | null>(null);
+  const [defaultFeeBps, setDefaultFeeBps] = useState(DEFAULT_FEE_BPS);
+  useEffect(() => { fetchPricing().then((p) => setDefaultFeeBps(p.withdrawalCommissionBps)); }, []);
 
   const load = useCallback(() => {
     const q = new URLSearchParams();
@@ -146,7 +149,7 @@ export default function MerchantsPage() {
 
       <div className="grid gap-3">
         {rows?.map((m) => {
-          const effectiveFee = m.feeKevpayBpsOverride ?? DEFAULT_FEE_BPS;
+          const effectiveFee = m.feeKevpayBpsOverride ?? defaultFeeBps;
           return (
             <article key={m.id} className="bg-white border border-[#e5e7eb] rounded-2xl p-4 sm:p-5 shadow-[0_10px_30px_-20px_rgba(17,24,39,0.35)]">
               <div className="flex items-start gap-3 flex-wrap">
@@ -202,6 +205,7 @@ export default function MerchantsPage() {
       <ReasonDialog target={reasonFor} onClose={() => setReasonFor(null)} onSubmit={reasonAct} busy={busy !== null} />
       <FeesDialog
         merchant={feesFor}
+        defaultFeeBps={defaultFeeBps}
         onClose={() => setFeesFor(null)}
         onSaved={(msg) => { setNote({ tone: "ok", text: msg }); load(); }}
         onError={(msg) => setNote({ tone: "error", text: msg })}
@@ -311,9 +315,10 @@ function ReasonDialog({
  * 5% and withheld 5%.
  */
 function FeesDialog({
-  merchant: m, onClose, onSaved, onError,
+  merchant: m, onClose, onSaved, onError, defaultFeeBps,
 }: {
   merchant: Merchant | null;
+  defaultFeeBps: number;
   onClose: () => void;
   onSaved: (msg: string) => void;
   onError: (msg: string) => void;
@@ -325,7 +330,7 @@ function FeesDialog({
 
   useEffect(() => {
     if (!m) return;
-    setFeePct(((m.feeKevpayBpsOverride ?? DEFAULT_FEE_BPS) / 100).toString());
+    setFeePct(((m.feeKevpayBpsOverride ?? defaultFeeBps) / 100).toString());
     setReservePct(((m.feeReserveBpsOverride ?? DEFAULT_RESERVE_BPS) / 100).toString());
     setError(null);
   }, [m]);
@@ -354,7 +359,7 @@ function FeesDialog({
         body: JSON.stringify({ fee_bps: feeBps, reserve_bps: reserveBps }),
       });
       onSaved(clear
-        ? `${m.legalName}: back on the platform defaults (${bpsToPct(DEFAULT_FEE_BPS)} commission, ${bpsToPct(DEFAULT_RESERVE_BPS)} reserve).`
+        ? `${m.legalName}: back on the platform defaults (${bpsToPct(defaultFeeBps)} commission, ${bpsToPct(DEFAULT_RESERVE_BPS)} reserve).`
         : `${m.legalName}: commission ${bpsToPct(feeBps!)}, reserve ${bpsToPct(reserveBps!)} — future charges only.`);
       onClose();
     } catch (e) {
@@ -370,7 +375,7 @@ function FeesDialog({
     <Dialog open onClose={onClose} title={`Commission — ${m.legalName}`}>
       <p className="text-[0.9rem] text-[#4b5563]">
         {m.feeKevpayBpsOverride === null
-          ? <>Currently on the platform default of <b>{bpsToPct(DEFAULT_FEE_BPS)}</b>.</>
+          ? <>Currently on the platform default of <b>{bpsToPct(defaultFeeBps)}</b>.</>
           : <>Currently on a custom rate of <b>{bpsToPct(m.feeKevpayBpsOverride)}</b>.</>}
         {" "}Changes apply to future charges only.
       </p>

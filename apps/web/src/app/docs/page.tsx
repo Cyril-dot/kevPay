@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { CustomerFeeRate, SettlementRate } from "@/components/home/LivePricing";
 import { H1, H2, P, Pre, Note, Code, Table } from "@/components/docs/DocsChrome";
 
 export default function DocsIntro() {
@@ -55,7 +56,7 @@ export default function DocsIntro() {
       <P>
         The payment is only <em>created</em> at this point — nothing has been asked of
         the customer yet, and the gateway has not been called. <Code>amount</Code> is the
-        total the customer will pay (your <Code>25000</Code> plus the 3% customer fee);
+        total the customer will pay (your <Code>25000</Code> plus the <CustomerFeeRate /> customer fee);
         <Code>merchant_amount</Code> is the amount that settles to you. Send the customer
         to <Code>checkout_url</Code> — the <Code>?cs=</Code> client secret in it is part of
         the URL. On the checkout page the number the intent was created with is verified

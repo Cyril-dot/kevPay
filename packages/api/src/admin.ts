@@ -15,7 +15,7 @@ import {
   type AdminRole,
 } from "@kevpay/identity";
 import type { AdminRepo, SessionRepo, IdentityRepo, DocumentStore, Vault } from "@kevpay/db";
-import { LedgerRepo, insertMerchantNotification, fmtMinor } from "@kevpay/db";
+import { LedgerRepo, insertMerchantNotification, fmtMinor, getCommissionSettings, DEFAULT_COMMISSION } from "@kevpay/db";
 import { payoutAccountDisbursed, payoutInitiated } from "@kevpay/ledger";
 import { listRefunds, decideRefund, type RefundSender } from "./refunds.js";
 import {
@@ -1254,7 +1254,12 @@ export async function handleAuthRoutes(
       const [row] = await deps.sql`
         SELECT * FROM platform_settings LIMIT 1
       ` as Array<{ payments_enabled?: boolean; withdrawals_enabled?: boolean; payouts_enabled?: boolean; gateway_message?: string | null; active_gateway?: string | null; updated_at?: string }>;
+      const commission = await getCommissionSettings(deps.sql);
       return send(res, 200, {
+        customer_fee_bps: commission.customerFeeBps,
+        settlement_fee_bps: commission.settlementFeeBps,
+        withdrawal_commission_bps: commission.withdrawalCommissionBps,
+        payout_platform_fee_bps: commission.payoutPlatformFeeBps,
         payments_enabled: row?.payments_enabled ?? true,
         withdrawals_enabled: row?.withdrawals_enabled ?? true,
         payouts_enabled: row?.payouts_enabled ?? true,
@@ -1273,6 +1278,28 @@ export async function handleAuthRoutes(
       const payoutsEnabled = body.payouts_enabled !== undefined ? Boolean(body.payouts_enabled) : undefined;
       const message = body.gateway_message !== undefined ? (body.gateway_message ? String(body.gateway_message) : null) : undefined;
       const activeGateway = body.active_gateway !== undefined ? String(body.active_gateway) : undefined;
+      const commissionFields: Record<string, number> = {};
+      for (const key of ["customer_fee_bps","settlement_fee_bps","withdrawal_commission_bps","payout_platform_fee_bps"] as const) {
+        if (body[key] !== undefined) {
+          const v = Number(body[key]);
+          if (!Number.isInteger(v) || v < 0 || v > 10000) {
+            return send(res, 400, { error: { code: "invalid_input", message: `${key} must be an integer between 0 and 10000 (0%–100%).` } });
+          }
+          commissionFields[key] = v;
+        }
+      }
+      // Paying + payout together may not exceed 100% each side sanity:
+      // customer+settlement and withdrawal+platform each < 100%.
+      const currentCommission = await getCommissionSettings(deps.sql);
+      const merged = {
+        customer: commissionFields.customer_fee_bps ?? currentCommission.customerFeeBps,
+        settlement: commissionFields.settlement_fee_bps ?? currentCommission.settlementFeeBps,
+        withdrawal: commissionFields.withdrawal_commission_bps ?? currentCommission.withdrawalCommissionBps,
+        platform: commissionFields.payout_platform_fee_bps ?? currentCommission.payoutPlatformFeeBps,
+      };
+      if (merged.settlement >= 10000 || merged.withdrawal + merged.platform >= 10000) {
+        return send(res, 400, { error: { code: "invalid_input", message: "Commission too high: settlement must be under 100%, and withdrawal + payout platform fee must total under 100%." } });
+      }
 
       if (activeGateway !== undefined && activeGateway !== "onewallet") {
         return send(res, 400, {
@@ -1314,8 +1341,17 @@ export async function handleAuthRoutes(
           });
         }
       }
+      for (const [key, v] of Object.entries(commissionFields)) {
+        if (!(await hasSettingsColumn(key))) {
+          return send(res, 409, { error: { code: "migration_required", message: "Commission settings need migration 044. It applies automatically on boot — restart the backend, then try again." } });
+        }
+        if (key === "customer_fee_bps") await deps.sql`UPDATE platform_settings SET customer_fee_bps = ${v} WHERE id = TRUE`;
+        if (key === "settlement_fee_bps") await deps.sql`UPDATE platform_settings SET settlement_fee_bps = ${v} WHERE id = TRUE`;
+        if (key === "withdrawal_commission_bps") await deps.sql`UPDATE platform_settings SET withdrawal_commission_bps = ${v} WHERE id = TRUE`;
+        if (key === "payout_platform_fee_bps") await deps.sql`UPDATE platform_settings SET payout_platform_fee_bps = ${v} WHERE id = TRUE`;
+      }
       await deps.sql`UPDATE platform_settings SET updated_at = NOW(), updated_by = ${adminId}::uuid WHERE id = TRUE`;
-      deps.log("info", "platform settings updated", { adminId, enabled, withdrawalsEnabled, payoutsEnabled, message, activeGateway });
+      deps.log("info", "platform settings updated", { adminId, enabled, withdrawalsEnabled, payoutsEnabled, message, activeGateway, commissionFields });
       return send(res, 200, { ok: true });
     }
 

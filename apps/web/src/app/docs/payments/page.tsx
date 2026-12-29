@@ -1,4 +1,5 @@
 import { H1, H2, H3, P, Pre, Note, Code, Table, Endpoint } from "@/components/docs/DocsChrome";
+import { CustomerFeeRate, SettlementRate } from "@/components/home/LivePricing";
 
 export default function Payments() {
   return (
@@ -20,7 +21,7 @@ export default function Payments() {
       <Table
         head={["Field", "Type", "Required", "Notes"]}
         rows={[
-          [<Code key="a">amount</Code>, "integer", "yes", <span key="1"><strong>Minor units.</strong> Pesewas for GHS — GH&#8373; 250.00 is written as 25000. Decimals are rejected. No single deposit above GH&#8373;5,000.00 (<Code>amount_above_maximum</Code>); the 3% fee grosses up from there, so the largest prompt a customer can see is GH&#8373;5,150.00.</span>],
+          [<Code key="a">amount</Code>, "integer", "yes", <span key="1"><strong>Minor units.</strong> Pesewas for GHS — GH&#8373; 250.00 is written as 25000. Decimals are rejected. No single deposit above GH&#8373;5,000.00 (<Code>amount_above_maximum</Code>); the <CustomerFeeRate /> fee grosses up from there.</span>],
           [<Code key="b">currency</Code>, "string", "yes", <span key="2"><Code>GHS</Code>. Defaults to <Code>GHS</Code> if omitted.</span>],
           [<Code key="c">reference</Code>, "string", "yes", "Your own order id. Unique within your account."],
           [<Code key="d">method</Code>, "string", "yes", <span key="3"><Code>mobile_money</Code> — direct MoMo prompt.</span>],
@@ -74,7 +75,7 @@ Content-Type: application/json
       <P>
         The payment is only <em>created</em> — the gateway has not been called yet, so there
         is no <Code>next_action</Code>. <Code>amount</Code> is the total the customer pays
-        (your <Code>25000</Code> plus the 3% customer fee); <Code>merchant_amount</Code> is
+        (your <Code>25000</Code> plus the <CustomerFeeRate /> customer fee); <Code>merchant_amount</Code> is
         what settles to you. Send the customer to <Code>checkout_url</Code> — the{" "}
         <Code>?cs=</Code> client secret is part of the URL. On the checkout page the number
         the intent was created with is verified automatically as soon as it loads, and the
@@ -195,7 +196,7 @@ Content-Type: application/json
         rows={[
           [<Code key="a">phone</Code>, "string", "yes", <span key="1">Local or international. <Code>0244123456</Code> and <Code>233244123456</Code> both work. The response returns the canonical <Code>233…</Code> form.</span>],
           [<Code key="b">network</Code>, "string", "no", <span key="2"><Code>MTN</Code>, <Code>TELECEL</Code> or <Code>AIRTELTIGO</Code>. Detected from the number&apos;s prefix when omitted.</span>],
-          [<Code key="c">amount_minor</Code>, "integer", "no", <span key="3">The amount the merchant is charging, in minor units. When given, the response shows the total the customer will actually pay: requested amount plus the 3% customer fee, exactly as the prompt will ask for it.</span>],
+          [<Code key="c">amount_minor</Code>, "integer", "no", <span key="3">The amount the merchant is charging, in minor units. When given, the response shows the total the customer will actually pay: requested amount plus the <CustomerFeeRate /> customer fee, exactly as the prompt will ask for it.</span>],
           [<Code key="d">currency</Code>, "string", "no", <span key="4"><Code>GHS</Code> by default.</span>],
         ]}
       />

@@ -1,4 +1,5 @@
 import { H1, H2, H3, P, Pre, Note, Code, Table } from "@/components/docs/DocsChrome";
+import { CustomerFeeRate, SettlementRate } from "@/components/home/LivePricing";
 
 export default function Webhooks() {
   return (
@@ -36,7 +37,7 @@ Content-Type: application/json
 
       <P>
         <Code>data.amount</Code> is the amount you asked for — the figure to settle against.
-        When the customer was charged more than that (the 3% customer fee), the event also
+        When the customer was charged more than that (the <CustomerFeeRate /> customer fee), the event also
         carries <Code>amount_charged</Code> and <Code>customer_fee</Code> with the grossed
         total and the fee.
       </P>

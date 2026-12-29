@@ -42,7 +42,7 @@ Gateway + identity keys are admin-set in the console (Admin Settings), never env
 - [ ] Payout test: small merchant withdrawal parks manual pending → pay merchant → Admin Confirm paid (or Reject = refund) → balance correct once
 
 ## Confirm before go-live
-- [ ] Pricing: 1% settlement / 5% withdrawals (inherited — confirm or change in admin)
+- [ ] Pricing: admin-variable in Admin Settings → Commission (defaults customer 3% / settlement 1% / withdrawal 5% / payout platform 2%) — set your rates there; homepage + backend follow
 - [ ] Merchant keys stay `sk_live_` / `pk_live_`
 - [ ] Admin account seeded, demo data off, real merchant approval flow tested
 - [ ] Rotate any key ever pasted in chat

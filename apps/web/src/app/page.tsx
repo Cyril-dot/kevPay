@@ -4,6 +4,7 @@ import { Wordmark, MarkGlyph } from "@/components/ui/Mark";
 import { MobileNav } from "@/components/marketing/MobileNav";
 import { NetworkLogo } from "@/components/dashboard/NetworkLogo";
 import { Rise } from "@/components/home/Rise";
+import { SettlementRate, WithdrawalRate, SettlementCardText, PricingExampleLine, PricingFaqAnswer } from "@/components/home/LivePricing";
 
 /**
  * kevPay homepage — impress-me rebuild.
@@ -24,7 +25,7 @@ const NETWORKS = [
 const STATS = [
   { big: "3", label: "MoMo networks live" },
   { big: "GH₵ 0", label: "To set up, no monthly fee" },
-  { big: "1%", label: "At settlement, nothing hidden" },
+  { big: <SettlementRate />, label: "At settlement, nothing hidden" },
   { big: "Day 1", label: "Test keys from sign-up" },
 ];
 
@@ -102,7 +103,7 @@ const FAQ = [
   },
   {
     q: "What does kevPay cost?",
-    a: "Nothing to set up. 1% is taken at settlement — collect GH₵1,000 and GH₵990 lands in your balance — and 5% only when you withdraw to mobile money.",
+    a: <PricingFaqAnswer />,
   },
 ];
 
@@ -312,7 +313,7 @@ export default function Home() {
             {STATS.map((s) => (
               <div key={s.label} className="bg-[#111827] px-5 py-5 text-center sm:py-6">
                 <p className="type-display text-[1.7rem] leading-none text-white">
-                  {s.big.includes("%") || s.big === "3" ? <span className="text-[#FF6B5E]">{s.big}</span> : s.big}
+                  {(typeof s.big !== "string" || s.big.includes("%") || s.big === "3") ? <span className="text-[#FF6B5E]">{s.big}</span> : s.big}
                 </p>
                 <p className="mt-1.5 text-[0.8rem] font-medium text-[#d1d5db]">{s.label}</p>
               </div>
@@ -646,14 +647,14 @@ export default function Home() {
             <Rise delay={0.06}>
               <div className="relative h-full overflow-hidden rounded-3xl border-2 border-[#D92D20] bg-[#FFF5F5] p-6 shadow-[0_24px_50px_-30px_rgba(217,45,32,0.6)] sm:p-7">
                 <span className="absolute right-4 top-4 rounded-full bg-[#D92D20] px-2.5 py-1 text-[0.66rem] font-bold tracking-wide text-white">SIMPLE</span>
-                <p className="type-display text-[2.6rem] leading-none text-[#D92D20]">1%</p>
+                <p className="type-display text-[2.6rem] leading-none text-[#D92D20]"><SettlementRate /></p>
                 <h3 className="type-heading mt-3 text-[1.05rem] text-[#111827]">At settlement</h3>
-                <p className="mt-1.5 text-[0.94rem] leading-relaxed text-[#4b5563]">Collect GH₵1,000 and GH₵990 lands in your balance.</p>
+                <p className="mt-1.5 text-[0.94rem] leading-relaxed text-[#4b5563]"><SettlementCardText /></p>
               </div>
             </Rise>
             <Rise delay={0.12}>
               <div className="h-full rounded-3xl border border-[#e5e7eb] p-6 transition-all hover:-translate-y-1 hover:shadow-[0_22px_45px_-30px_rgba(17,24,39,0.4)] sm:p-7">
-                <p className="type-display text-[2.6rem] leading-none text-[#111827]">5%</p>
+                <p className="type-display text-[2.6rem] leading-none text-[#111827]"><WithdrawalRate /></p>
                 <h3 className="type-heading mt-3 text-[1.05rem] text-[#111827]">On withdrawals</h3>
                 <p className="mt-1.5 text-[0.94rem] leading-relaxed text-[#4b5563]">Charged only when you withdraw to mobile money.</p>
               </div>
@@ -664,11 +665,7 @@ export default function Home() {
             <div className="relative mt-4 grid items-center gap-4 overflow-hidden rounded-3xl bg-[#111827] p-6 text-white sm:p-7 lg:grid-cols-[auto_1fr_auto]">
               <p className="type-heading text-[1.05rem]">One sale, start to finish</p>
               <ol className="flex flex-wrap items-center gap-x-3 gap-y-2 text-[0.95rem] text-[#d1d5db]">
-                <li>Collect <strong className="type-display text-white">GH₵1,000</strong></li>
-                <li aria-hidden="true" className="text-[#D92D20]">→</li>
-                <li><strong className="type-display text-white">GH₵990</strong> in your balance</li>
-                <li aria-hidden="true" className="text-[#D92D20]">→</li>
-                <li>Withdraw, receive <strong className="type-display text-[#7ee2a8]">GH₵940.50</strong></li>
+                <PricingExampleLine />
               </ol>
               <Button href="/register" size="md" variant="green" full className="lg:w-auto">
                 Create free account

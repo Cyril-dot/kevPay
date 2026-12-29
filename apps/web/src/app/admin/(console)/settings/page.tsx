@@ -31,6 +31,10 @@ interface OneWalletView {
   updated_at: string | null;
 }
 
+interface CommissionView {
+  customer_fee_bps: number; settlement_fee_bps: number;
+  withdrawal_commission_bps: number; payout_platform_fee_bps: number;
+}
 interface OneWalletTestResult {
   ok: boolean;
   status: number | null;
@@ -50,6 +54,8 @@ export default function SettingsPage() {
   const [owCopied, setOwCopied] = useState(false);
   const [owTestResult, setOwTestResult] = useState<OneWalletTestResult | null>(null);
   const [note, setNote] = useState<{ tone: "ok" | "warn" | "error"; text: string } | null>(null);
+  const [commission, setCommission] = useState<Record<string, string>>({});
+  const [commissionSaving, setCommissionSaving] = useState(false);
 
   const load = useCallback(() => {
     api<OneWalletView>("/admin/settings/onewallet")
@@ -64,6 +70,28 @@ export default function SettingsPage() {
   }, []);
 
   useEffect(() => { load(); }, [load]);
+  useEffect(() => {
+    api<CommissionView>("/admin/settings").then((r) => setCommission({
+      customer_fee_bps: String(r.customer_fee_bps / 100),
+      settlement_fee_bps: String(r.settlement_fee_bps / 100),
+      withdrawal_commission_bps: String(r.withdrawal_commission_bps / 100),
+      payout_platform_fee_bps: String(r.payout_platform_fee_bps / 100),
+    })).catch(() => {});
+  }, []);
+  async function saveCommission() {
+    setCommissionSaving(true); setNote(null);
+    try {
+      const body: Record<string, number> = {};
+      for (const [k, v] of Object.entries(commission)) {
+        const n = Number(v);
+        if (v.trim() === "" || Number.isNaN(n) || n < 0 || n > 100) throw new Error("Enter percentages between 0 and 100.");
+        body[k] = Math.round(n * 100);
+      }
+      await api("/admin/settings", { method: "PATCH", body: JSON.stringify(body) });
+      setNote({ tone: "ok", text: "Commission saved. Homepage and new payments/payouts use the new rates now." });
+    } catch (e) { setNote({ tone: "error", text: (e as Error).message }); }
+    finally { setCommissionSaving(false); }
+  }
 
   async function saveOneWallet() {
     setNote(null);
@@ -155,13 +183,43 @@ export default function SettingsPage() {
   return (
     <div className="grid gap-6">
       <PageHeader title="Settings">
-        One Wallet — the only gateway.
+        Commission + One Wallet.
       </PageHeader>
 
       {loadError && <Notice tone="error">{loadError}</Notice>}
       {note && <Notice tone={note.tone}>{note.text}</Notice>}
 
       {owView === null && !loadError && <LoadingState label="Loading settings" />}
+
+
+      <section className="bg-white border border-[#e5e7eb] rounded-2xl p-4 sm:p-5 shadow-[0_10px_30px_-20px_rgba(17,24,39,0.35)]">
+        <h2 className="type-display text-[1rem] sm:text-[1.1rem] text-[#111827]">Commission</h2>
+        <p className="text-[0.8rem] sm:text-[0.82rem] text-[#4b5563] mt-1">
+          Paying and payouts. Saved rates apply immediately to homepage, new payments and new payouts.
+          Per-merchant withdrawal override still wins for that merchant.
+        </p>
+        <div className="grid gap-4 mt-4 sm:grid-cols-2">
+          {([
+            ["customer_fee_bps", "Customer fee on paying (%)", "Added on top — customer pays"],
+            ["settlement_fee_bps", "Settlement commission (%)", "Deducted from merchant when payment settles"],
+            ["withdrawal_commission_bps", "Withdrawal commission (%)", "Default on payouts/withdrawals"],
+            ["payout_platform_fee_bps", "Payout platform fee (%)", "Extra platform fee on auto payouts"],
+          ] as const).map(([key, label, hint]) => (
+            <label key={key} className="grid gap-1.5 min-w-0">
+              <span className="type-label text-[0.82rem] text-[#111827]">{label}</span>
+              <input type="number" min="0" max="100" step="0.01" inputMode="decimal"
+                value={commission[key] ?? ""}
+                onChange={(e) => setCommission((c) => ({ ...c, [key]: e.target.value }))}
+                className={inputCls} />
+              <span className="text-[0.72rem] text-[#6b7280]">{hint}</span>
+            </label>
+          ))}
+        </div>
+        <button onClick={() => void saveCommission()} disabled={commissionSaving}
+          className="type-label text-[0.86rem] px-5 py-2.5 rounded-full bg-[#D92D20] text-white hover:bg-[#B42318] cursor-pointer disabled:opacity-40 transition mt-5">
+          {commissionSaving ? "Saving…" : "Save commission"}
+        </button>
+      </section>
 
       {(owView !== null || loadError) && (
         <section className="bg-white border border-[#e5e7eb] rounded-2xl p-4 sm:p-5 shadow-[0_10px_30px_-20px_rgba(17,24,39,0.35)]">

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { CustomerFeeRate, SettlementRate } from "@/components/home/LivePricing";
 import { H1, H2, H3, P, Pre, Note, Code, Table } from "@/components/docs/DocsChrome";
 
 export default function Testing() {
@@ -69,8 +70,8 @@ curl http://localhost:3000/v1/payment_intents \\
       <P>
         Your webhook fires within a few seconds. The balance in your dashboard moves by the net
         amount, after fees: on this GH&#8373; 250.00 payment the customer pays GH&#8373; 257.50
-        (the 3% fee on top) and you are credited GH&#8373; 247.50 — 99% of the requested amount,
-        after the 1% settlement deduction. There is no reserve withholding.
+        (the <CustomerFeeRate /> fee on top) and you are credited the requested amount less the settlement deduction,
+        after the <SettlementRate /> settlement deduction. There is no reserve withholding.
       </P>
 
       <H3>2. A payment that fails</H3>

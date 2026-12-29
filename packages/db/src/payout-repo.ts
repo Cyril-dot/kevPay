@@ -25,6 +25,7 @@
 import { randomUUID } from 'node:crypto';
 import type { NeonQueryFunction } from '@neondatabase/serverless';
 import { calculatePayoutSplit, type Mode, type SweepMode } from './payments-repo.js';
+import { getCommissionSettings } from './platform-settings.js';
 
 /**
  * The mode gate for a sweep query: when the caller passes 'all' the
@@ -267,7 +268,7 @@ export class PayoutRepo {
    */
   async withdrawalCommissionInputs(
     merchantId: string,
-  ): Promise<{ overrideBps: number | null; requestedBps: number | null }> {
+  ): Promise<{ overrideBps: number | null; requestedBps: number | null; defaultBps: number }> {
     const [m] = (await this.sql`
       SELECT fee_kevpay_bps_override FROM merchants WHERE id = ${merchantId}::uuid
     `) as unknown as Array<{ fee_kevpay_bps_override: number | null }>;
@@ -282,7 +283,8 @@ export class PayoutRepo {
       requestedBps = a?.requested_commission_bps ?? null;
     } catch { /* pre-migration-019 database — no request on file */ }
 
-    return { overrideBps: m?.fee_kevpay_bps_override ?? null, requestedBps };
+    const commission = await getCommissionSettings(this.sql);
+    return { overrideBps: m?.fee_kevpay_bps_override ?? null, requestedBps, defaultBps: commission.withdrawalCommissionBps };
   }
 
   async setAutoWithdrawSettings(
@@ -360,9 +362,11 @@ export class PayoutRepo {
     // /v1/me/payouts path. commission_minor stores the TOTAL.
     let split: ReturnType<typeof calculatePayoutSplit>;
     try {
+      const commission = await getCommissionSettings(this.sql);
       split = calculatePayoutSplit(input.grossMinor, {
         bps: input.commission.bps,
         capMinor: input.commission.capMinor ?? null,
+        platformFeeBps: commission.payoutPlatformFeeBps,
       });
     } catch {
       return { queued: false, reason: 'amount_not_positive' };

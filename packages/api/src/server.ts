@@ -31,7 +31,7 @@ import { handleApplyRoutes, type ApplyDeps } from './apply.js';
 import { handleOpsRoutes, type OpsDeps } from './ops.js';
 import { handlePaymentLinkRoutes } from './payment-links.js';
 import { handleRefundRoutes, type RefundDeps } from './refunds.js';
-import { checkWebhookUrl, insertMerchantNotification, customerFeeMinor, MAX_DEPOSIT_MINOR, resolveGatewayKey } from '@kevpay/db';
+import { checkWebhookUrl, insertMerchantNotification, customerFeeMinor, MAX_DEPOSIT_MINOR, resolveGatewayKey, getCommissionSettings, DEFAULT_COMMISSION } from '@kevpay/db';
 import { FAIL_LIMIT, getInFlightInitiation, getPhoneBlock, normaliseGhPhone, recordInitiationFailure, type PhoneBlockInfo } from './phone-guard.js';
 import { mintWebhookSecret } from '@kevpay/identity';
 import type { PaymentProvider, ProviderContext } from '@kevpay/providers-contract';
@@ -329,6 +329,21 @@ async function route(
   // Nigerian/Ghanaian bank names and codes), needed by the checkout page
   // BEFORE a payment method is even chosen, so it cannot be gated behind
   // the same client_secret the rest of /v1/checkout/ uses.
+  // Public pricing — admin-variable commission, read fresh from DB
+  // every request (no cache). Homepage/docs render these variables.
+  if (req.method === 'GET' && path === '/v1/pricing') {
+    const sql = (cfg as any).sql;
+    const c = sql ? await getCommissionSettings(sql) : { ...DEFAULT_COMMISSION };
+    res.setHeader('Cache-Control', 'no-store');
+    return send(res, 200, {
+      customer_fee_bps: c.customerFeeBps, customer_fee_percent: c.customerFeeBps / 100,
+      settlement_fee_bps: c.settlementFeeBps, settlement_fee_percent: c.settlementFeeBps / 100,
+      withdrawal_commission_bps: c.withdrawalCommissionBps, withdrawal_commission_percent: c.withdrawalCommissionBps / 100,
+      payout_platform_fee_bps: c.payoutPlatformFeeBps, payout_platform_fee_percent: c.payoutPlatformFeeBps / 100,
+      source: sql ? 'admin' : 'default',
+    });
+  }
+
   if (req.method === 'GET' && path === '/v1/banks') {
     const country = url.searchParams.get('country');
     if (country !== 'NG' && country !== 'GH') {
@@ -1110,12 +1125,13 @@ async function verifyNumber(
   // grossed total the prompt will ask for (requested + customer
   // fee), or the requested amount when no fee applies. Other
   // checkers ignore the extra field.
-  const checkAmountMinor = amountMinor !== null ? amountMinor + customerFeeMinor(amountMinor) : undefined;
+  const commission = (cfg as any).sql ? await getCommissionSettings((cfg as any).sql) : { ...DEFAULT_COMMISSION };
+  const checkAmountMinor = amountMinor !== null ? amountMinor + customerFeeMinor(amountMinor, commission.customerFeeBps) : undefined;
   const result = await checker({ network, phone: canonical, amountMinor: checkAmountMinor });
   // The amount the customer will actually pay: requested + the 3%
   // customer fee, exactly as createPaymentIntent grosses it up — so
   // the figure the merchant shows here matches the prompt.
-  const feeMinor = amountMinor !== null ? customerFeeMinor(amountMinor) : null;
+  const feeMinor = amountMinor !== null ? customerFeeMinor(amountMinor, commission.customerFeeBps) : null;
   const totalMinor = amountMinor !== null && feeMinor !== null ? amountMinor + feeMinor : null;
   const amount = {
     requested_minor: amountMinor !== null ? Number(amountMinor) : null,
@@ -1337,7 +1353,7 @@ export async function executeCreateIntent(
           phone: guardPhone,
           // Grossed total the prompt will ask for (One Wallet's
           // verify-number prices a stated amount; others ignore it).
-          amountMinor: typeof body.amount === 'number' ? BigInt(body.amount) + customerFeeMinor(BigInt(body.amount)) : undefined,
+          amountMinor: typeof body.amount === 'number' ? BigInt(body.amount) + customerFeeMinor(BigInt(body.amount), (sql ? (await getCommissionSettings(sql)).customerFeeBps : DEFAULT_COMMISSION.customerFeeBps)) : undefined,
         });
         if (check.ok) {
           log('info', 'account holder check: name found, proceeding', { phone: maskPhone(guardPhone), network: body.network, name: check.name });
@@ -1477,7 +1493,8 @@ export async function executeCreateIntent(
     //     charge through pinnedSettlementFees: pin plus 1% of the
     //     requested amount — the merchant receives
     //     grossed − pin − 1% = 99% of the request, to the pesewa.
-    const customerFee = customerFeeMinor(amount.amount);
+    const commission = (cfg as any).sql ? await getCommissionSettings((cfg as any).sql) : { ...DEFAULT_COMMISSION };
+    const customerFee = customerFeeMinor(amount.amount, commission.customerFeeBps);
     const chargeAmountMinor = amount.amount + customerFee;
     const pinnedkevPayFeeMinor: bigint = customerFee;
 
@@ -1509,6 +1526,7 @@ export async function executeCreateIntent(
       adapterVersion: provider.version,
       providerRef,
       pinnedkevPayFeeMinor,
+      pinnedSettlementFeeBps: commission.settlementFeeBps,
       metadata: body.metadata,
       // Deferred initiation (see above): born 'created', no
       // attempt row, no initiation here.

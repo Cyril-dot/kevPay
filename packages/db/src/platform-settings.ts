@@ -109,3 +109,47 @@ export function sendFeeBpsForProvider(_providerKey: string): number {
 export function providerSendFeeMinor(_sentMinor: bigint, _providerKey: string): bigint {
   return 0n;
 }
+
+/* ------------------------------------------------------------------ *
+ * Admin-variable commission (owner order 2026-12-29)
+ * Paying side: customerFeeBps (on top, customer pays) +
+ * settlementFeeBps (deducted from merchant at settlement).
+ * Payout side: withdrawalCommissionBps (global default; per-merchant
+ * override/request still wins) + payoutPlatformFeeBps.
+ * Read FRESH from DB on every transaction — no cache. Defaults are
+ * seed/fallback only (pre-migration or unreadable settings row).
+ * ------------------------------------------------------------------ */
+export interface CommissionSettings {
+  customerFeeBps: number;
+  settlementFeeBps: number;
+  withdrawalCommissionBps: number;
+  payoutPlatformFeeBps: number;
+}
+export const DEFAULT_COMMISSION: CommissionSettings = {
+  customerFeeBps: 300,
+  settlementFeeBps: 100,
+  withdrawalCommissionBps: 500,
+  payoutPlatformFeeBps: 200,
+};
+const validBps = (v: unknown, fallback: number): number => {
+  const n = Number(v);
+  return Number.isInteger(n) && n >= 0 && n <= 10_000 ? n : fallback;
+};
+export async function getCommissionSettings(sql: Sql): Promise<CommissionSettings> {
+  try {
+    const rows = (await sql`
+      SELECT customer_fee_bps, settlement_fee_bps, withdrawal_commission_bps, payout_platform_fee_bps
+      FROM platform_settings LIMIT 1
+    `) as unknown as Array<Record<string, unknown>>;
+    const r = rows[0];
+    if (!r) return { ...DEFAULT_COMMISSION };
+    return {
+      customerFeeBps: validBps(r.customer_fee_bps, DEFAULT_COMMISSION.customerFeeBps),
+      settlementFeeBps: validBps(r.settlement_fee_bps, DEFAULT_COMMISSION.settlementFeeBps),
+      withdrawalCommissionBps: validBps(r.withdrawal_commission_bps, DEFAULT_COMMISSION.withdrawalCommissionBps),
+      payoutPlatformFeeBps: validBps(r.payout_platform_fee_bps, DEFAULT_COMMISSION.payoutPlatformFeeBps),
+    };
+  } catch {
+    return { ...DEFAULT_COMMISSION };
+  }
+}

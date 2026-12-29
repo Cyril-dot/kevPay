@@ -2,7 +2,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { randomUUID } from "node:crypto";
 import { readCookie, hashToken, MERCHANT_COOKIE, mintApiKey } from "@kevpay/identity";
 import type { SessionRepo, IdentityRepo, Vault, DispatchablePayout } from "@kevpay/db";
-import { calculatePayoutSplit, PAYOUT_PLATFORM_FEE_BPS, resolveWithdrawalCommissionBps, LedgerRepo, providerSendFeeMinor, sendFeeBpsForProvider, presentPayoutStatus } from "@kevpay/db";
+import { calculatePayoutSplit, resolveWithdrawalCommissionBps, getCommissionSettings, LedgerRepo, providerSendFeeMinor, sendFeeBpsForProvider, presentPayoutStatus } from "@kevpay/db";
 import { payoutAccountMove } from "@kevpay/ledger";
 import { handleWebhookEndpointRoutes } from "./me-webhooks.js";
 import { handlePaymentLinkMeRoutes } from "./me-payment-links.js";
@@ -543,14 +543,19 @@ export async function handleMeRoutes(
     // so the figure the dashboard quotes is the figure a withdrawal
     // will actually be charged — never a global env value.
     const bps = await withdrawalCommissionBpsFor(deps, merchantId!);
+    const commission = await getCommissionSettings(deps.sql);
     const capMinor = null; // no commission cap — hardcoded (minimal-env backend)
     const sendProviderKey = "onewallet";
     const sendFeeBps = sendFeeBpsForProvider(sendProviderKey);
     return send(res, 200, {
       withdrawal_fee_bps: bps,
       withdrawal_fee_percent: bps / 100,
-      platform_fee_bps: PAYOUT_PLATFORM_FEE_BPS,
-      platform_fee_percent: PAYOUT_PLATFORM_FEE_BPS / 100,
+      platform_fee_bps: commission.payoutPlatformFeeBps,
+      platform_fee_percent: commission.payoutPlatformFeeBps / 100,
+      customer_fee_bps: commission.customerFeeBps,
+      customer_fee_percent: commission.customerFeeBps / 100,
+      settlement_fee_bps: commission.settlementFeeBps,
+      settlement_fee_percent: commission.settlementFeeBps / 100,
       cap_minor: capMinor,
       send_provider: sendProviderKey,
       send_fee_bps: sendFeeBps,
@@ -671,9 +676,11 @@ export async function handleMeRoutes(
     let totalFeeMinor = 0n;
     let netMinor = amount;
     try {
+      const commission = await getCommissionSettings(deps.sql);
       const split = calculatePayoutSplit(amount, {
         bps,
         capMinor: null, // no commission cap — hardcoded
+        platformFeeBps: commission.payoutPlatformFeeBps,
       });
       commissionMinor = split.commissionMinor;
       totalFeeMinor = split.commissionMinor;
@@ -1186,7 +1193,8 @@ async function withdrawalCommissionBpsFor(deps: MeDeps, merchantId: string): Pro
     `) as Array<{ requested_commission_bps: number | null }>;
     requestedBps = a?.requested_commission_bps ?? null;
   } catch { /* pre-migration-019 database — no request on file */ }
-  return resolveWithdrawalCommissionBps({ overrideBps, requestedBps });
+  const commission = await getCommissionSettings(deps.sql);
+  return resolveWithdrawalCommissionBps({ overrideBps, requestedBps, defaultBps: commission.withdrawalCommissionBps });
 }
 
 function fmt(minor: bigint, currency: string = "GHS"): string {
