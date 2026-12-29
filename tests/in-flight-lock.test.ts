@@ -286,9 +286,13 @@ test('(d) the pay-link page reattaches on payment_in_progress instead of rotatin
   const handled = source.indexOf('setInProgress(true)', specialCase);
   assert.ok(handled > -1 && (rotation === -1 || handled < rotation),
     'the in-progress handling must come before any key rotation in the catch');
-  // Reattach reads the intent identity the API returns and hands
-  // the customer to that intent's checkout page.
+  // Reattach reads the intent identity the API returns and resumes
+  // THAT charge inline on the same page (single-page flow,
+  // 2026-12-29 — no hosted-checkout redirect, no new payment).
   assert.match(source, /e\.details\.intent_id/);
   assert.match(source, /e\.details\.client_secret/);
-  assert.match(source, /router\.push\(`\/checkout\/\$\{intentId\}\?cs=/);
+  assert.match(source, /setIntent\(\{ id: intentId, cs \}\)/);
+  assert.doesNotMatch(source, /router\.push/);
+  // Reload resumes the same charge from localStorage.
+  assert.match(source, /kevpay:pay:\$\{slug\}/);
 });

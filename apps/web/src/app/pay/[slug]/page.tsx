@@ -1,7 +1,6 @@
 "use client";
 
 import React, { use, useCallback, useEffect, useRef, useState } from "react";
-import { useRouter } from "next/navigation";
 import { Mark } from "@/components/ui/Mark";
 import { NetworkLogo } from "@/components/dashboard/NetworkLogo";
 import { GoldCoin } from "@/components/checkout/GoldCoin";
@@ -113,14 +112,13 @@ function shortLiftTime(iso: string | null | undefined): string | null {
 
 export default function PayPage({ params }: { params: Promise<{ slug: string }> }) {
   const { slug } = use(params);
-  const router = useRouter();
   const [info, setInfo] = useState<LinkInfo | null>(null);
   const [state, setState] = useState<"loading" | "ready" | "invalid" | "unavailable">("loading");
   const [phone, setPhone] = useState("");
   const [amount, setAmount] = useState("");
   const [error, setError] = useState<string | null>(null);
   // Which option the payer chose: null until they tap one.
-  const [paying, setPaying] = useState<"inline" | "hosted" | null>(null);
+  const [paying, setPaying] = useState<boolean>(false);
   // After a throttle rejection the Pay buttons cool down for 60s:
   // the buttons, not just the message, are what stop a frustrated
   // customer from re-submitting straight into the same throttle.
@@ -159,6 +157,7 @@ export default function PayPage({ params }: { params: Promise<{ slug: string }> 
   // only, so a refresh already drops it, and this reset drops it
   // without one.
   const startNewPayment = useCallback(() => {
+    try { localStorage.removeItem(`kevpay:pay:${slug}`); } catch {}
     if (typeof crypto !== "undefined") idemRef.current = crypto.randomUUID();
     setIntent(null);
     setPhone("");
@@ -167,8 +166,25 @@ export default function PayPage({ params }: { params: Promise<{ slug: string }> 
     setInProgress(false);
     setRetryAt(null);
     setError(null);
-    setPaying(null);
-  }, []);
+    setPaying(false);
+  }, [slug]);
+
+  // Reload/remount resumes the SAME charge (owner fix 2026-12-29):
+  // intent id + secret + phone persist per slug; a refresh during
+  // confirming polls the same payment, never starts a new one.
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(`kevpay:pay:${slug}`);
+      if (raw) {
+        const saved = JSON.parse(raw) as { id: string; cs: string; phone: string; network: MomoNetwork };
+        if (saved.id && saved.cs) {
+          setFlowPhone(saved.phone ?? "");
+          setFlowNet(saved.network ?? "MTN");
+          setIntent({ id: saved.id, cs: saved.cs });
+        }
+      }
+    } catch {}
+  }, [slug]);
 
   useEffect(() => {
     let live = true;
@@ -204,11 +220,11 @@ export default function PayPage({ params }: { params: Promise<{ slug: string }> 
   /** Create the intent for the link, then hand it to the option
       the payer chose: inline (the flow renders here) or hosted
       (navigate to the hosted checkout page). */
-  const startPayment = async (choice: "inline" | "hosted") => {
+  const startPayment = async () => {
     if (!canPay || !info) return;
     setError(null);
     setRetryAt(null);
-    setPaying(choice);
+    setPaying(true);
     try {
       // Public route (slug + idempotency key) — no session, so no
       // credentials: the server answers `*` and a credentialed
@@ -223,14 +239,11 @@ export default function PayPage({ params }: { params: Promise<{ slug: string }> 
           ...(openAmount ? { amount_minor: amountMinor } : {}),
         }),
       });
-      if (choice === "hosted") {
-        router.push(`/checkout/${res.id}?cs=${encodeURIComponent(res.client_secret)}`);
-        return;
-      }
       setFlowPhone(phone.trim());
       setFlowNet(flowNetwork(detectedNetwork));
+      try { localStorage.setItem(`kevpay:pay:${slug}`, JSON.stringify({ id: res.id, cs: res.client_secret, phone: phone.trim(), network: flowNetwork(detectedNetwork) })); } catch {}
       setIntent({ id: res.id, cs: res.client_secret });
-      setPaying(null);
+      setPaying(false);
     } catch (e) {
       if (e instanceof ApiError && e.status === 429 && e.code === "payment_in_progress") {
         // A prompt for this number is already live (the API holds
@@ -251,20 +264,17 @@ export default function PayPage({ params }: { params: Promise<{ slug: string }> 
         // silently on a prompt that may never have arrived.
         const retry = typeof e.details.retry_at === "string" ? e.details.retry_at : null;
         if (intentId && cs) {
-          if (choice === "hosted") {
-            router.push(`/checkout/${intentId}?cs=${encodeURIComponent(cs)}`);
-            return;
-          }
           setRetryAt(retry);
           setFlowPhone(phone.trim());
           setFlowNet(flowNetwork(detectedNetwork));
+          try { localStorage.setItem(`kevpay:pay:${slug}`, JSON.stringify({ id: intentId, cs, phone: phone.trim(), network: flowNetwork(detectedNetwork) })); } catch {}
           setIntent({ id: intentId, cs });
-          setPaying(null);
+          setPaying(false);
           return;
         }
         setRetryAt(retry);
         setInProgress(true);
-        setPaying(null);
+        setPaying(false);
         return;
       }
       // A blocked number (429 number_blocked): the phone guard
@@ -282,7 +292,7 @@ export default function PayPage({ params }: { params: Promise<{ slug: string }> 
             ? `This number is temporarily blocked after several failed payments. Try again after ${lift}.`
             : "This number is temporarily blocked after several failed payments. Please try again later.",
         );
-        setPaying(null);
+        setPaying(false);
         return;
       }
       // A throttle rejection is not a completed attempt — nothing was
@@ -291,7 +301,7 @@ export default function PayPage({ params }: { params: Promise<{ slug: string }> 
       if (e instanceof ApiError && isRateLimitError(e.code, e.message)) {
         idemRef.current = crypto.randomUUID();
         setError(BUSY_MESSAGE);
-        setPaying(null);
+        setPaying(false);
         setBusyCooldown(true);
         if (busyTimer.current) clearTimeout(busyTimer.current);
         busyTimer.current = setTimeout(() => setBusyCooldown(false), 60_000);
@@ -302,7 +312,7 @@ export default function PayPage({ params }: { params: Promise<{ slug: string }> 
       // replay the old outcome.
       idemRef.current = crypto.randomUUID();
       setError(e instanceof ApiError ? e.message : "The payment could not be started. Please try again.");
-      setPaying(null);
+      setPaying(false);
     }
   };
 
@@ -374,7 +384,7 @@ export default function PayPage({ params }: { params: Promise<{ slug: string }> 
                 </p>
               </div>
             )}
-            <CheckoutFlow id={intent.id} cs={intent.cs} autoVerifyPhone={flowPhone} autoVerifyNetwork={flowNet} onStartNew={startNewPayment} />
+            <CheckoutFlow id={intent.id} cs={intent.cs} autoVerifyPhone={flowPhone} autoVerifyNetwork={flowNet} autoSubmit onStartNew={startNewPayment} />
           </>
         )}
 
@@ -439,7 +449,7 @@ export default function PayPage({ params }: { params: Promise<{ slug: string }> 
                 <form
                   onSubmit={(ev) => {
                     ev.preventDefault();
-                    void startPayment("inline");
+                    void startPayment();
                   }}
                   className="grid gap-4 mt-5"
                 >
@@ -501,28 +511,12 @@ export default function PayPage({ params }: { params: Promise<{ slug: string }> 
                     disabled={!canPay}
                     className="w-full rounded-2xl bg-[#D92D20] hover:bg-[#B42318] text-white type-display text-[0.95rem] py-4 shadow-[0_10px_24px_-10px_rgba(217,45,32,0.7)] transition-colors active:scale-[0.99] disabled:opacity-50 disabled:shadow-none disabled:cursor-not-allowed"
                   >
-                    {busyCooldown ? "Network busy — try again shortly" : paying === "inline" ? "Sending prompt…" : openAmount ? "Pay" : `Pay ${amountString(info.amount_minor!)}`}
+                    {busyCooldown ? "Network busy — try again shortly" : paying ? "Sending prompt…" : openAmount ? "Pay" : `Pay ${amountString(info.amount_minor!)}`}
                   </button>
                   </Rise>
                 </form>
               </section>
 
-              {/* Option (b) — the hosted checkout page, secondary. */}
-              <section aria-label="Hosted checkout">
-                <Rise delay={0.47}>
-                <button
-                  type="button"
-                  onClick={() => void startPayment("hosted")}
-                  disabled={!canPay}
-                  className="w-full rounded-2xl border-2 border-[#e5e7eb] bg-white text-[#111827] type-display text-[0.92rem] py-4 px-4 hover:border-[#D92D20] hover:text-[#D92D20] transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-                >
-                  {paying === "hosted" ? "Opening checkout…" : "Continue on the hosted checkout page"}
-                </button>
-                </Rise>
-                <p className="text-[0.92rem] text-[#4b5563] text-center leading-relaxed mt-2.5">
-                  Prefer the full checkout page? Same payment, same prompt — on the hosted checkout instead.
-                </p>
-              </section>
             </>
             )}
           </div>

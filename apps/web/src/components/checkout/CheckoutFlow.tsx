@@ -328,6 +328,7 @@ export function CheckoutFlow({
   autoVerifyPhone = null,
   autoVerifyNetwork = null,
   autoVerifyStored = false,
+  autoSubmit = false,
   onStartNew = undefined,
 }: {
   id: string;
@@ -348,6 +349,9 @@ export function CheckoutFlow({
       goes out only after the payer taps Confirm there. An intent
       with no stored phone falls back to the manual form. */
   autoVerifyStored?: boolean;
+  /** Payment link single page: prepare then prompt immediately,
+      no consent page in between. */
+  autoSubmit?: boolean;
   /** Start a NEW payment session after this one is confirmed.
       Called with the confirmed checkout when the payer taps "Start
       new payment", and automatically when the flow first loads an
@@ -377,10 +381,6 @@ export function CheckoutFlow({
   const [holdPoll, setHoldPoll] = useState(false);
   const attempt = useRef(0);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  // True until the first status load completes: a first load that
-  // already returns a confirmed payment means this page load is a
-  // refresh/revisit, not the session that paid — see the tick below.
-  const firstLoadRef = useRef(true);
   const reduced = useReducedMotion();
 
   // A terminal status ends the direct flow: the body switches to
@@ -450,18 +450,9 @@ export function CheckoutFlow({
       }
       const body = await load();
       if (!live) return;
-      // A completed session restored by a refresh or a revisit:
-      // never show the old confirmation again. When a fresh start
-      // exists (payment-link slug or return_url), hand the page a
-      // new session at once instead. A payment confirmed IN this
-      // session (its first load was not terminal) keeps showing
-      // the confirmation until the payer taps "Start new payment".
-      const first = firstLoadRef.current;
-      firstLoadRef.current = false;
-      if (first && body && body.status === "succeeded" && onStartNew && canStartNew(body)) {
-        onStartNew(body);
-        return;
-      }
+      // Success NEVER auto-starts a new payment (owner fix
+      // 2026-12-29): confirmed stays confirmed on reload/remount;
+      // only the explicit Start new payment button resets.
       if (body && TERMINAL.has(body.status)) {
         // After a RECORDED failed outcome, the checkout returns to
         // return_url after 3 seconds and offers a "Return now" link
@@ -497,7 +488,7 @@ export function CheckoutFlow({
     return <Loading />;
   }
 
-  const bodyKey = `${data.status}:${direct ? "direct" : "idle"}:${data.next_action?.type ?? ""}`;
+  const bodyKey = TERMINAL.has(data.status) ? data.status : "active"; // stable: remounting on next_action flips re-ran prepare = loop
 
   return (
     <div className="flex flex-col gap-4">
@@ -534,6 +525,7 @@ export function CheckoutFlow({
             autoVerifyPhone={autoVerifyPhone}
             autoVerifyNetwork={autoVerifyNetwork}
             autoVerifyStored={autoVerifyStored}
+            autoSubmit={autoSubmit}
             onStartNew={onStartNew}
           />
         </motion.div>
@@ -600,7 +592,7 @@ function AmountHero({ data }: { data: Checkout }) {
  * Body — switches on payment status
  * ------------------------------------------------------------------ */
 
-function Body({ data, cs, onRefresh, isReturn, demo, direct, onDirectChange, onHoldPollChange, autoVerifyPhone, autoVerifyNetwork, autoVerifyStored, onStartNew }: {
+function Body({ data, cs, onRefresh, isReturn, demo, direct, onDirectChange, onHoldPollChange, autoVerifyPhone, autoVerifyNetwork, autoVerifyStored, autoSubmit, onStartNew }: {
   data: Checkout;
   cs: string | undefined;
   onRefresh: () => void;
@@ -612,6 +604,7 @@ function Body({ data, cs, onRefresh, isReturn, demo, direct, onDirectChange, onH
   autoVerifyPhone: string | null;
   autoVerifyNetwork: MomoNetwork | null;
   autoVerifyStored: boolean;
+  autoSubmit: boolean;
   onStartNew?: (data: Checkout) => void;
 }) {
   // A failed payment can be retried in place, on this page.
@@ -626,6 +619,7 @@ function Body({ data, cs, onRefresh, isReturn, demo, direct, onDirectChange, onH
     autoVerifyPhone,
     autoVerifyNetwork,
     autoVerifyStored,
+    autoSubmit,
   };
 
   switch (data.status) {
@@ -643,7 +637,7 @@ function Body({ data, cs, onRefresh, isReturn, demo, direct, onDirectChange, onH
             {data.return_url && " Returning in 3 seconds."}
           </p>
           <button
-            onClick={() => { onDirectChange(null); setRetry(true); }}
+            onClick={() => { try { localStorage.removeItem(`kevpay:submitted:${data.id}`); } catch {} onDirectChange(null); setRetry(true); }}
             className="inline-block px-6 py-3 rounded-2xl bg-[#D92D20] text-white font-semibold text-[0.92rem] hover:bg-[#B42318] transition-colors cursor-pointer"
           >
             Try again
@@ -953,12 +947,6 @@ function DirectWaitingCard({ totalMinor, currency, merchantName, phone, network,
             {checking ? "Checking…" : "Check again"}
           </button>
         )}
-        <button
-          onClick={onCancel}
-          className="w-full px-6 py-3 rounded-2xl border-2 border-[#e5e7eb] text-[#111827] font-semibold text-[0.92rem] hover:border-[#D92D20] hover:text-[#D92D20] transition-colors cursor-pointer"
-        >
-          Cancel — I&apos;ll check later
-        </button>
         {returnUrl && (
           <BackLink url={returnUrl} label={"Back to " + merchantName} />
         )}
@@ -993,7 +981,7 @@ function normalizePhone(raw: string): string | null {
 
 type FormStep = "details" | "consent" | "otp" | "waiting" | "paused" | "expired";
 
-function PaymentForm({ data, cs, demo, initialStep, initialVerified, autoVerifyPhone, autoVerifyNetwork, autoVerifyStored, onDirectChange, onRefresh, onHoldPollChange }: {
+function PaymentForm({ data, cs, demo, initialStep, initialVerified, autoVerifyPhone, autoVerifyNetwork, autoVerifyStored, autoSubmit, onDirectChange, onRefresh, onHoldPollChange }: {
   data: Checkout;
   cs: string | undefined;
   demo: boolean;
@@ -1011,6 +999,7 @@ function PaymentForm({ data, cs, demo, initialStep, initialVerified, autoVerifyP
       intent was created with, instead of asking the payer to
       re-type it. See runVerifyStored below. */
   autoVerifyStored?: boolean;
+  autoSubmit?: boolean;
   onDirectChange: (d: DirectInfo | null) => void;
   onRefresh: () => void;
   onHoldPollChange: (v: boolean) => void;
@@ -1062,7 +1051,7 @@ function PaymentForm({ data, cs, demo, initialStep, initialVerified, autoVerifyP
       show the registered name on the consent screen. Nothing is
       charged here — the prompt only goes out after the payer
       confirms the name and amount. */
-  const runVerify = async (): Promise<void> => {
+  const runVerify = async (): Promise<boolean> => {
     setLoading(true);
     setErr(null);
     if (demo) {
@@ -1070,7 +1059,7 @@ function PaymentForm({ data, cs, demo, initialStep, initialVerified, autoVerifyP
       // so straight away instead of waiting on a dead connection.
       setErr("Checkout isn't live yet — the payment service isn't connected. No money has been taken.");
       setLoading(false);
-      return;
+      return false;
     }
     try {
       // Straight at the API host — this public route is
@@ -1103,7 +1092,7 @@ function PaymentForm({ data, cs, demo, initialStep, initialVerified, autoVerifyP
           // No backend behind the proxy (or it answered unreadably):
           // say plainly the service isn't live. No money has moved.
           setErr("Checkout isn't live yet — the payment service isn't connected. No money has been taken.");
-          return;
+          return false;
         }
         if (code === "account_not_found") {
           // FAIL OPEN (owner order 2026-11-27, PERMANENT): the
@@ -1114,8 +1103,8 @@ function PaymentForm({ data, cs, demo, initialStep, initialVerified, autoVerifyP
           // exactly like the 201-with-null-name path. The MoMo
           // prompt itself is the final check.
           setVerified({ accountName: null, phone: normalizedPhone!, network: networkSel });
-          setStep("consent");
-          return;
+          if (!autoSubmit) setStep("consent");
+          return true;
         }
         if (isRateLimitError(code, message)) {
           // A throttle rejection sent nothing — but the customer must
@@ -1124,18 +1113,20 @@ function PaymentForm({ data, cs, demo, initialStep, initialVerified, autoVerifyP
           setErr(BUSY_MESSAGE);
           setBusyCooldown(true);
           setTimeout(() => setBusyCooldown(false), 60_000);
-          return;
+          return false;
         }
         setErr(message || "Payment couldn't be started. Please try again.");
-        return;
+        return false;
       }
       // 200 (already verified for this intent) or 201: the number
       // is verified — show the registered name and the amount and
       // let the payer confirm before anything is sent.
       setVerified({ accountName: body.account_name ?? null, phone: normalizedPhone!, network: networkSel });
-      setStep("consent");
+      if (!autoSubmit) setStep("consent");
+      return true;
     } catch {
       setErr("Checkout isn't live yet — the payment service isn't connected. No money has been taken.");
+      return false;
     } finally {
       setLoading(false);
     }
@@ -1143,6 +1134,7 @@ function PaymentForm({ data, cs, demo, initialStep, initialVerified, autoVerifyP
   // The pay page hands the number over already typed: verify it
   // once, straight away, so the payer lands on consent without
   // re-typing. Guarded to run exactly once.
+  const submitMomoRef = useRef<(phone: string, network: MomoNetwork) => Promise<void>>(async () => {});
   const runVerifyRef = useRef(runVerify);
   runVerifyRef.current = runVerify;
   const autoVerifiedRef = useRef(false);
@@ -1150,7 +1142,21 @@ function PaymentForm({ data, cs, demo, initialStep, initialVerified, autoVerifyP
     if (!autoVerifyPhone || autoVerifiedRef.current) return;
     if (!normalizedPhone) return;
     autoVerifiedRef.current = true;
-    void runVerifyRef.current();
+    void (async () => {
+      // Reload/remount resume: prompt already sent for THIS charge
+      // — poll it, never prepare/momo again, never a new payment.
+      try {
+        if (localStorage.getItem(`kevpay:submitted:${data.id}`)) {
+          const now = Date.now();
+          setVerified({ accountName: null, phone: normalizedPhone, network: networkSel });
+          setSubmittedAt(now); setAlreadySubmitted(true);
+          onDirectChange({ totalMinor: data.amount_minor, phone: normalizedPhone, network: networkSel, submittedAt: now, alreadySubmitted: true });
+          setStep("waiting"); onRefresh(); return;
+        }
+      } catch {}
+      const ok = await runVerifyRef.current();
+      if (ok && autoSubmit) await submitMomoRef.current(normalizedPhone, networkSel);
+    })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoVerifyPhone, normalizedPhone]);
 
@@ -1276,15 +1282,15 @@ function PaymentForm({ data, cs, demo, initialStep, initialVerified, autoVerifyP
       prompt is only sent now, after the payer confirmed the
       amount and the account name on the consent screen — never
       silently. */
-  const handleConfirm = async () => {
-    if (!verified || !normalizedPhone) return;
+  const submitMomo = async (payPhone: string, payNetwork: MomoNetwork) => {
+    try { localStorage.setItem(`kevpay:submitted:${data.id}`, String(Date.now())); } catch {}
     setLoading(true);
     setSubmitErr(null);
     try {
       const res = await fetch(`${API_BASE}/v1/checkout/${data.id}/momo?cs=${encodeURIComponent(cs ?? "")}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ phone: normalizedPhone, network: networkSel }),
+        body: JSON.stringify({ phone: payPhone, network: payNetwork }),
       });
       let body: {
         status?: string;
@@ -1303,7 +1309,7 @@ function PaymentForm({ data, cs, demo, initialStep, initialVerified, autoVerifyP
         const now = Date.now();
         setSubmittedAt(now);
         setAlreadySubmitted(true);
-        onDirectChange({ totalMinor: data.amount_minor, phone: normalizedPhone, network: networkSel, submittedAt: now, alreadySubmitted: true });
+        onDirectChange({ totalMinor: data.amount_minor, phone: payPhone, network: payNetwork, submittedAt: now, alreadySubmitted: true });
         setStep("waiting");
         onRefresh();
         return;
@@ -1335,7 +1341,7 @@ function PaymentForm({ data, cs, demo, initialStep, initialVerified, autoVerifyP
         const wasSubmitted = body.already_submitted === true || body.status === "processing";
         setSubmittedAt(now);
         setAlreadySubmitted(wasSubmitted);
-        onDirectChange({ totalMinor: data.amount_minor, phone: normalizedPhone, network: networkSel, submittedAt: now, alreadySubmitted: wasSubmitted });
+        onDirectChange({ totalMinor: data.amount_minor, phone: payPhone, network: payNetwork, submittedAt: now, alreadySubmitted: wasSubmitted });
         setStep("waiting");
         onRefresh();
         return;
@@ -1346,6 +1352,12 @@ function PaymentForm({ data, cs, demo, initialStep, initialVerified, autoVerifyP
     } finally {
       setLoading(false);
     }
+  };
+
+  submitMomoRef.current = submitMomo;
+  const handleConfirm = async () => {
+    if (!verified || !normalizedPhone) return;
+    await submitMomo(normalizedPhone, networkSel);
   };
 
   const handleOtp = async () => {
