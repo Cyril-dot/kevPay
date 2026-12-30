@@ -29,7 +29,7 @@ function EffectiveRates() {
   return <>{r.customer_fee_percent ?? 3}% paid by your customer on top, {r.settlement_fee_percent ?? 1}% deducted at settlement, {r.withdrawal_fee_percent ?? 5}% on withdrawals</>;
 }
 
-function ProfileDetailsForm({ me, onSaved }: { me: Me; onSaved: (name: string) => void }) {
+function ProfileDetailsForm({ me, onSaved }: { me: Me; onSaved: (name: string, tradingName: string | null) => void }) {
   const merchant = me.merchant!;
   const role = me.user?.role ?? "owner";
   const canEditBusiness = role === "owner" || role === "admin";
@@ -66,7 +66,7 @@ function ProfileDetailsForm({ me, onSaved }: { me: Me; onSaved: (name: string) =
         setFullName(r.user.fullName ?? "");
         setPhone(r.user.phone ?? "");
       }
-      onSaved(r.merchant.name);
+      onSaved(r.merchant.name, r.merchant.tradingName);
       setSaved(true);
     } catch (err) {
       setError(err instanceof ApiError ? err.message : "Could not save your details. Please try again.");
@@ -87,12 +87,12 @@ function ProfileDetailsForm({ me, onSaved }: { me: Me; onSaved: (name: string) =
           <input className={INPUT} value={phone} onChange={(e) => setPhone(e.target.value)} placeholder="e.g. 024 412 3456" autoComplete="tel" />
         </label>
         <label className="block min-w-0">
-          <span className={FIELD_LABEL}>Display name</span>
-          <input className={INPUT} value={legalName} onChange={(e) => setLegalName(e.target.value)} disabled={!canEditBusiness} placeholder="Name customers see" />
+          <span className={FIELD_LABEL}>Merchant name</span>
+          <input className={INPUT} value={legalName} onChange={(e) => setLegalName(e.target.value)} disabled={!canEditBusiness} placeholder="e.g. Yaw Mensah" />
         </label>
         <label className="block min-w-0">
-          <span className={FIELD_LABEL}>Trading name</span>
-          <input className={INPUT} value={tradingName} onChange={(e) => setTradingName(e.target.value)} disabled={!canEditBusiness} placeholder="Name customers see, if different" />
+          <span className={FIELD_LABEL}>Business name</span>
+          <input className={INPUT} value={tradingName} onChange={(e) => setTradingName(e.target.value)} disabled={!canEditBusiness} placeholder="Name customers see on payment pages" />
         </label>
       </div>
 
@@ -162,6 +162,7 @@ export default function Account() {
   const me = useMe();
   const demo = useDemo();
   const [savedName, setSavedName] = useState<string | null>(null);
+  const [savedTradingName, setSavedTradingName] = useState<string | null>(null);
   const { seed: avatarSeed, isOverride, shuffle, reset } = useKevAvatar(me?.merchant?.id ?? null);
   const prefersReduced = useReducedMotion();
   const sectionAnim = (delay: number) => ({
@@ -189,6 +190,7 @@ export default function Account() {
   }
 
   const merchant = me.merchant;
+  const displayName = (savedTradingName ?? merchant.tradingName)?.trim() || savedName || merchant.name;
   const live = merchant.status === "active" && !demo;
   const currenciesHeld = me.balancesByCurrency
     ? Object.keys(me.balancesByCurrency)
@@ -210,11 +212,11 @@ export default function Account() {
         <div className="flex items-start justify-between gap-3 flex-wrap">
           <div className="flex items-center gap-4 min-w-0">
             <span className="rounded-full overflow-hidden ring-1 ring-gray-200 shrink-0">
-              <KevAvatar seed={avatarSeed} size={64} name={savedName ?? merchant.name} />
+              <KevAvatar seed={avatarSeed} size={64} name={displayName} />
             </span>
             <div className="min-w-0">
               <h2 className="font-extrabold text-[1.45rem] sm:text-[1.8rem] leading-tight break-words">
-                {savedName ?? merchant.name}
+                {displayName}
               </h2>
               <p className="type-mono text-[0.72rem] sm:text-[0.78rem] text-gray-500 mt-1.5 break-all">
                 {merchant.id}
@@ -275,12 +277,12 @@ export default function Account() {
         <p className="text-[0.85rem] text-gray-600 leading-relaxed -mt-2 mb-5">
           Keep your name and business details up to date — changes save straight to your account.
         </p>
-        <ProfileDetailsForm me={me} onSaved={setSavedName} />
+        <ProfileDetailsForm me={me} onSaved={(name, trading) => { setSavedName(name); setSavedTradingName(trading); }} />
       </motion.section>
 
       {/* ── Your QR code ─────────────────────────────────────────────── */}
       <motion.section {...sectionAnim(0.03)} className={SECTION}>
-        <AccountQr businessName={savedName ?? merchant.name} />
+        <AccountQr businessName={displayName} />
       </motion.section>
 
         </div>
@@ -395,7 +397,7 @@ export default function Account() {
       <motion.section {...sectionAnim(0.18)} className={SECTION}>
         <h2 className={SECTION_TITLE}>Session</h2>
         <p className="text-[0.88rem] sm:text-[0.92rem] text-gray-600 leading-relaxed">
-          You are signed in as <span className="text-gray-900">{savedName ?? merchant.name}</span>. Your
+          You are signed in as <span className="text-gray-900">{displayName}</span>. Your
           session stays signed in on this device until you sign out.
         </p>
         <form action="/api/v1/auth/logout" method="post" className="mt-5">

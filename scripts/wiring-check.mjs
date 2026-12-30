@@ -284,8 +284,10 @@ for (const [path, key] of [
 }
 r = await merch2('GET', '/v1/me/payments/export');
 check('GET /v1/me/payments/export (CSV)', r.status === 200 && r.text.startsWith('created_at,'), `${r.status} ${r.headers.get('content-type')}`);
-r = await merch2('PATCH', '/v1/me/profile', { body: { full_name: 'Ama Serwaa', phone: '0244123456', legal_name: 'Wiring Mart', trading_name: 'Wiring Mart', business_reg_number: '', tin: '' } });
-check('PATCH /v1/me/profile', r.status === 200 && r.json.merchant?.name === 'Wiring Mart', `${r.status} ${errMsg(r)}`);
+r = await merch2('PATCH', '/v1/me/profile', { body: { full_name: 'Ama Serwaa', phone: '0244123456', legal_name: 'Yaw Mensah', trading_name: 'Yaw Stores', business_reg_number: '', tin: '' } });
+check('PATCH /v1/me/profile (merchant + business name save)', r.status === 200 && r.json.merchant?.name === 'Yaw Mensah' && r.json.merchant?.tradingName === 'Yaw Stores', `${r.status} ${errMsg(r)}`);
+r = await merch2('GET', '/v1/me');
+check('GET /v1/me (names persist on reload)', r.json.merchant?.name === 'Yaw Mensah' && r.json.merchant?.tradingName === 'Yaw Stores', `${r.json.merchant?.name} / ${r.json.merchant?.tradingName}`);
 r = await merch2('POST', '/v1/me/keys', { body: { mode: 'test', type: 'secret', label: 'Created from dashboard' } });
 check('POST /v1/me/keys', r.status === 201 && r.json.key, `${r.status} ${errMsg(r)}`);
 const dashSecret = r.json?.key ?? testSecret;
@@ -308,12 +310,12 @@ const link = r.json;
 r = await merch2('GET', '/v1/me/payment_links');
 check('GET /v1/me/payment_links (created listed)', r.status === 200 && r.json.data.some((l) => l.id === link.id), `n=${r.json?.data?.length}`);
 r = await anon('GET', `/v1/payment_links/${link.slug}`);
-check('GET /v1/payment_links/:slug (public)', r.status === 200 && r.json.amount_minor === 5000, `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
+check('GET /v1/payment_links/:slug (public, business name shown)', r.status === 200 && r.json.amount_minor === 5000 && r.json.merchant_name === 'Yaw Stores', `${r.status} ${JSON.stringify(r.json).slice(0, 140)}`);
 r = await anon('POST', `/v1/payment_links/${link.slug}/pay`, { body: { phone: '0244123456', network: 'MTN' }, headers: { 'idempotency-key': randomBytes(8).toString('hex') } });
 check('POST /v1/payment_links/:slug/pay', [200, 201].includes(r.status) && r.json.id && r.json.client_secret, `${r.status} ${errMsg(r)}`);
 const intent1 = r.json;
 r = await anon('GET', `/v1/checkout/${intent1.id}?cs=${encodeURIComponent(intent1.client_secret)}`);
-check('GET /v1/checkout/:id?cs= (status poll)', r.status === 200 && r.json.id === intent1.id, `${r.status} status=${r.json?.status} amount=${r.json?.amount_minor}`);
+check('GET /v1/checkout/:id?cs= (status poll, business name shown)', r.status === 200 && r.json.id === intent1.id && r.json.merchant_name === 'Yaw Stores', `${r.status} status=${r.json?.status} amount=${r.json?.amount_minor}`);
 r = await anon('POST', `/v1/checkout/${intent1.id}/momo?cs=${encodeURIComponent(intent1.client_secret)}`, { body: { phone: '0244123456', network: 'MTN' } });
 check('POST /v1/checkout/:id/momo (prompt already sent at create → 409 already_submitted, frontend waits)', [200, 201].includes(r.status) || (r.status === 409 && r.json?.error?.code === 'already_submitted'), `${r.status} ${JSON.stringify(r.json).slice(0, 160)}`);
 
@@ -431,7 +433,7 @@ ingress.close();
 
 /* ---------- admin + settlements remaining surfaces ---------- */
 r = await admin('GET', '/v1/admin/merchants');
-check('GET /v1/admin/merchants (approved listed)', r.status === 200 && r.json.data.some((m) => m.publicId === merchantPublicId), `n=${r.json?.data?.length}`);
+check('GET /v1/admin/merchants (approved listed, new names)', r.status === 200 && r.json.data.some((m) => m.publicId === merchantPublicId && m.legalName === 'Yaw Mensah' && m.tradingName === 'Yaw Stores'), `n=${r.json?.data?.length}`);
 r = await admin('PATCH', `/v1/admin/merchants/${merchantPublicId}/fees`, { body: { fee_bps: 300, reserve_bps: 0 } });
 check('PATCH /v1/admin/merchants/:id/fees', r.status === 200, `${r.status} ${errMsg(r)}`);
 r = await admin('PATCH', '/v1/admin/settings', { body: { withdrawals_enabled: true, payouts_enabled: true } });

@@ -35,7 +35,7 @@ export const DEMO_ME: Me = {
     rejectReason: null,
     suspendedReason: null,
   },
-  user: { email: "demo@kevpay.com", fullName: "Ama Serwaa", phone: "0244128821", role: "merchant" },
+  user: { email: "demo@kevpay.com", fullName: "Ama Serwaa", phone: "0244128821", role: "owner" },
   application: null,
   balances: { payableMinor: "482350", reserveMinor: "0", payoutMinor: "120000" },
   counts: { succeeded: 128, failed: 6, unresolved: 0, total: 134 },

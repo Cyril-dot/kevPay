@@ -54,7 +54,7 @@ export async function handleCheckoutRoutes(
     SELECT i.public_id, i.amount_minor::text AS amount, i.currency, i.reference,
            i.description, i.method, i.network, i.customer_msisdn, i.status,
            i.next_action, i.return_url, i.expires_at, i.created_at,
-           m.legal_name AS merchant_name,
+           COALESCE(NULLIF(TRIM(m.trading_name), ''), m.legal_name) AS merchant_name,
            c.status AS charge_status, c.public_id AS charge_public_id
     FROM payment_intents i
     JOIN merchants m ON m.id = i.merchant_id

@@ -208,7 +208,7 @@ async function findLink(deps: PaymentLinkDeps, slug: string): Promise<LinkRow | 
     SELECT l.id, l.merchant_id, l.slug, l.title, l.description,
            l.amount_minor::text AS amount_minor, l.currency, l.is_active,
            m.public_id AS merchant_public_id, m.status AS merchant_status,
-           m.legal_name AS merchant_name
+           COALESCE(NULLIF(TRIM(m.trading_name), ''), m.legal_name) AS merchant_name
     FROM payment_links l
     JOIN merchants m ON m.id = l.merchant_id
     WHERE l.slug = ${slug}
