@@ -120,7 +120,7 @@ export interface PollerDeps {
 
 export type PollOutcome =
   | { kind: 'resolved'; status: 'succeeded' | 'failed'; ledgerWritten: boolean }
-  | { kind: 'still_pending'; nextPollInSeconds: number }
+  | { kind: 'still_pending'; nextPollInSeconds: number; reportedStatus?: string }
   | { kind: 'escalated'; reason: string }
   | { kind: 'expired' }
   | { kind: 'error'; reason: string };
@@ -224,13 +224,19 @@ export class StatusPoller {
       // inconsistent on this account.
       meta: { externalref: charge.publicId },
     };
+    const providerT0 = Date.now();
     const result = await provider.queryCollectionStatus(charge.providerRef, ctx);
+    this.log('info', '[KEVPAY-TIMING] poll.provider', {
+      ms: Date.now() - providerT0, chargeId: charge.publicId,
+      providerStatus: result.ok ? result.value.status : `error:${result.error.code}`,
+    });
 
     if (!result.ok) {
       // The gateway is unreachable or erroring. Back off; the charge keeps its
       // current status. Never infer failure from an unanswered question.
-      const wait = nextBackoffSeconds(charge.pollAttempts);
-      await this.deps.payments.schedulePoll(charge.id, wait, charge.pollAttempts + 1);
+      const freshErr = age < 120_000;
+      const wait = freshErr ? 3 : nextBackoffSeconds(charge.pollAttempts);
+      await this.deps.payments.schedulePoll(charge.id, wait, freshErr ? charge.pollAttempts : charge.pollAttempts + 1);
       // The charge id AND the error ride in the message itself, not
       // only in structured fields: the 2026-11-27 stall was diagnosed
       // from a pasted log where the fields were stripped, so a failure
@@ -286,8 +292,12 @@ export class StatusPoller {
         return { kind: 'escalated', reason: 'ambiguous_timeout' };
       }
 
-      const wait = nextBackoffSeconds(charge.pollAttempts);
-      await this.deps.payments.schedulePoll(charge.id, wait, charge.pollAttempts + 1);
+      // Fresh charge: re-ask in 3s and do NOT burn a backoff
+      // attempt — page polls + worker polls used to climb the
+      // 3/5/10/30s ladder within seconds, stranding confirmation.
+      const fresh = age < 120_000;
+      const wait = fresh ? 3 : nextBackoffSeconds(charge.pollAttempts);
+      await this.deps.payments.schedulePoll(charge.id, wait, fresh ? charge.pollAttempts : charge.pollAttempts + 1);
 
       // Record the ambiguity the first time we see it, so `unknown_since` is
       // accurate for the escalation clock. A manual_review charge stays
@@ -296,7 +306,7 @@ export class StatusPoller {
       if (reported === 'unknown' && charge.status !== 'unknown' && charge.status !== 'manual_review') {
         await this.deps.payments.updateChargeStatus(charge.id, 'unknown');
       }
-      return { kind: 'still_pending', nextPollInSeconds: wait };
+      return { kind: 'still_pending', nextPollInSeconds: wait, reportedStatus: reported };
     }
 
     // Resolved. Amount check — owner's rule (2026-11-27): WHEN

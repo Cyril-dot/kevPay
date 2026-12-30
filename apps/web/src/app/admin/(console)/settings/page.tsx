@@ -27,6 +27,10 @@ interface OneWalletView {
   key_mode?: string | null;
   enabled: boolean;
   webhook_url: string | null;
+  webhook_registered_at?: string | null;
+  webhook_register_status?: string | null;
+  last_webhook_at?: string | null;
+  last_webhook_status?: string | null;
   base_url?: string | null;
   updated_at: string | null;
 }
@@ -308,6 +312,16 @@ export default function SettingsPage() {
             ) : (
               <p className="text-[0.84rem] text-[#4b5563]">Your callback host + /provider/onewallet/callback</p>
             )}
+            <p className="text-[0.78rem] text-[#6b7280]">
+              Saving the key or Test connection auto-registers this URL with One Wallet.
+              If that fails, register it manually: One Wallet dashboard → Developers → Webhooks.
+              No webhook secret — Ed25519 verified.
+            </p>
+            <p className="text-[0.78rem] text-[#6b7280]">
+              Webhook registration: {owView?.webhook_register_status ?? "not attempted yet"}
+              {owView?.webhook_registered_at ? ` · ${new Date(owView.webhook_registered_at).toLocaleString("en-GB")}` : ""}
+              {" · "}Last webhook received: {owView?.last_webhook_at ? `${new Date(owView.last_webhook_at).toLocaleString("en-GB")} (${owView.last_webhook_status ?? "unknown"})` : "none yet"}
+            </p>
           </div>
 
           <div className="flex gap-2 flex-wrap mt-5">

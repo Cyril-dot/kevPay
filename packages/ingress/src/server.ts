@@ -204,13 +204,23 @@ async function handle(
   // own cached keys before crediting, and credits only the
   // re-queried provider state, once.
   if (signedRoute) {
+    log('info', 'callback arrived', {
+      providerKey, ip: clientIp(req),
+      hasTimestamp: Boolean(req.headers['x-onewallet-timestamp']),
+      hasEventId: Boolean(req.headers['x-onewallet-event-id']),
+      hasSignature: Boolean(req.headers['x-onewallet-signature']),
+      eventType: req.headers['x-onewallet-event-type'] ?? null,
+    });
     const verdict = await signedRoute.verify({ body, headers: pickHeaders(req) });
     if (!verdict.ok) {
       stats.rejectedToken++;
-      log('warn', 'callback signature verification failed', {
+      log('warn', 'callback REJECTED signature verification failed', {
         providerKey,
         ip: clientIp(req),
         reason: verdict.reason,
+        hasTimestamp: Boolean(req.headers['x-onewallet-timestamp']),
+        hasEventId: Boolean(req.headers['x-onewallet-event-id']),
+        hasSignature: Boolean(req.headers['x-onewallet-signature']),
       });
       return send(res, 401, { error: 'bad or missing signature' });
     }

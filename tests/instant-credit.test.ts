@@ -81,7 +81,7 @@ test('re-checker: an open charge that was never polled is re-queried at once', a
   assert.equal(polled, 1);
 });
 
-test('re-checker: fresh charge polled within 1.2s quiet is skipped', async () => {
+test('re-checker: fresh charge has no quiet — every poll re-queries', async () => {
   let polled = 0;
   const recheck = makeCheckoutRechecker({
     findCharge: async () => recheckable({ lastPolledAt: new Date('2026-11-27T09:00:00.000Z') }),
@@ -89,8 +89,8 @@ test('re-checker: fresh charge polled within 1.2s quiet is skipped', async () =>
     pollOne: async () => { polled++; return { kind: 'resolved' }; },
     now: () => Date.parse('2026-11-27T09:00:01.000Z'),
   });
-  assert.equal(await recheck('chg_re1'), 'skipped');
-  assert.equal(polled, 0);
+  assert.equal(await recheck('chg_re1'), 'settled');
+  assert.equal(polled, 1);
 });
 
 test('re-checker: a charge polled more than 3s ago is due again', async () => {

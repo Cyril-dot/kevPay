@@ -306,8 +306,8 @@ function canStartNew(data: Checkout): boolean {
     without hammering the gateway once the minute is up. */
 function directPollDelay(submittedAt: number): number {
   const age = Date.now() - submittedAt;
-  if (age < 60_000) return 1_500;
-  if (age < 150_000) return 3_000;
+  if (age < 90_000) return 1_000;
+  if (age < 180_000) return 2_500;
   return 10_000;
 }
 
@@ -448,6 +448,7 @@ export function CheckoutFlow({
         timer.current = setTimeout(tick, 5_000);
         return;
       }
+      const tickT0 = Date.now();
       const body = await load();
       if (!live) return;
       // Success NEVER auto-starts a new payment (owner fix
@@ -470,8 +471,10 @@ export function CheckoutFlow({
       // While a direct MoMo payment is in flight, the verified
       // status is polled every 2s in the first minute after the
       // prompt, then 5s, then 15s (directPollDelay above).
-      const delay = isReturn ? 2_000 : direct ? directPollDelay(direct.submittedAt) : pollDelay(attempt.current);
-      timer.current = setTimeout(tick, delay);
+      const delay = isReturn ? 1_500 : direct ? directPollDelay(direct.submittedAt) : pollDelay(attempt.current);
+      // Cadence from tick START, not after the response: delay +
+      // response time stacked into a 2.7s poll cycle live.
+      timer.current = setTimeout(tick, Math.max(250, delay - (Date.now() - tickT0)));
     };
     tick();
     return () => {

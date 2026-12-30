@@ -130,7 +130,15 @@ export async function main(): Promise<void> {
     // keys only — no secret to configure), always mounted:
     // POST /provider/onewallet/callback. Unsigned deliveries 401
     // before anything is queued; the worker re-verifies.
-    callbackVerifiers: { onewallet: createOneWalletWebhookVerifier() },
+    callbackVerifiers: { onewallet: (() => {
+      const inner = createOneWalletWebhookVerifier();
+      return { verify: async (input: { body: string; headers: Readonly<Record<string, string>> }) => {
+        const verdict = await inner.verify(input);
+        // Last-webhook visibility for Admin Settings (fire-forget).
+        void runtime.sql`UPDATE onewallet_settings SET last_webhook_at = now(), last_webhook_status = ${verdict.ok ? 'accepted' : `rejected: ${verdict.reason ?? 'bad signature'}`} WHERE id = TRUE`.catch(() => {});
+        return verdict;
+      } };
+    })() },
     log: (level, msg, fields) => log(level, `ingress: ${msg}`, fields),
   });
 

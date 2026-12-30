@@ -205,10 +205,11 @@ test('a still-ambiguous charge is rescheduled, not resolved', async () => {
   const out = await p.pollOne(charge({ providerRef: 'MOCK-order-timeout-3', pollAttempts: 2 }));
 
   assert.equal(out.kind, 'still_pending');
-  // Speed fix: BACKOFF[2] is 10 (3/5/10 front-loaded).
-  if (out.kind === 'still_pending') assert.equal(out.nextPollInSeconds, 10);
+  // Fresh charge: 3s re-ask, backoff attempt NOT burned
+  // (2026-12-30 — page+worker polls climbed the ladder in seconds).
+  if (out.kind === 'still_pending') assert.equal(out.nextPollInSeconds, 3);
   assert.equal(state.ledgerEntries.length, 0);
-  assert.equal(state.schedules.at(-1)?.attempts, 3);
+  assert.equal(state.schedules.at(-1)?.attempts, 2);
 });
 
 test('a pending charge keeps being polled', async () => {

@@ -66,6 +66,8 @@ export function toCanonicalStatus(status: unknown): CanonicalStatus {
     case 'successful':
     case 'success':
     case 'completed':
+    case 'complete':
+    case 'settled':
     case 'paid':
       return 'succeeded';
     case 'failed':
@@ -86,6 +88,8 @@ export function toCanonicalStatus(status: unknown): CanonicalStatus {
     case 'otp_required':
       return 'requires_action';
     case 'processing':
+    case 'in_progress':
+    case 'awaiting_confirmation':
     case 'pending':
     case 'created':
     case 'queued':

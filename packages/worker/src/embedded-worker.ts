@@ -77,7 +77,7 @@ const RECOVER_EVERY_MS = 60_000;
 /**
  * Sweep intervals are hardcoded (minimal-env backend).
  */
-const POLL_SWEEP_EVERY_MS = 5_000;
+const POLL_SWEEP_EVERY_MS = 3_000;
 const WEBHOOK_SWEEP_EVERY_MS = 1_000;
 /** A job held longer than this is presumed abandoned by a dead consumer. */
 const STALE_AFTER_MS = 300_000;

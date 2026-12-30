@@ -1925,6 +1925,42 @@ async function validateOtp(
   return send(res, 200, { status: result.value.status ?? 'requires_action', next_action: result.value.nextAction });
 }
 
+const checkoutStaticCache = new Map<string, { at: number; value: {
+  merchantName: string; description: string | null; method: string;
+  network: string | null; customerHint: string | null;
+  returnUrl: string | null; paymentLinkSlug: string | null;
+} }>();
+async function checkoutStaticFields(cfg: ApiConfig, publicId: string) {
+  const hit = checkoutStaticCache.get(publicId);
+  if (hit && Date.now() - hit.at < 60_000) return hit.value;
+  const sql = (cfg as any).sql;
+  const fallback = { merchantName: 'Merchant', description: null, method: 'mobile_money', network: null, customerHint: null, returnUrl: null, paymentLinkSlug: null };
+  try {
+    const rows = await sql`
+      SELECT pi.description, pi.method, pi.network, pi.customer_msisdn, pi.return_url,
+        pi.metadata->>'payment_link_slug' AS payment_link_slug,
+        COALESCE(NULLIF(m.trading_name, ''), NULLIF(m.legal_name, ''), 'Merchant') AS merchant_name
+      FROM payment_intents pi JOIN merchants m ON m.id = pi.merchant_id
+      WHERE pi.public_id = ${publicId} LIMIT 1
+    ` as Array<Record<string, string | null>>;
+    if (!rows.length) return fallback;
+    const msisdn = rows[0].customer_msisdn;
+    const local = msisdn ? (msisdn.startsWith('233') ? '0' + msisdn.slice(3) : msisdn) : null;
+    const value = {
+      merchantName: rows[0].merchant_name ?? 'Merchant',
+      description: rows[0].description, method: rows[0].method ?? 'mobile_money',
+      network: rows[0].network,
+      customerHint: local && local.length >= 6 ? local.slice(0, 3) + '*'.repeat(local.length - 6) + local.slice(-3) : local,
+      returnUrl: rows[0].return_url, paymentLinkSlug: rows[0].payment_link_slug ?? null,
+    };
+    if (checkoutStaticCache.size > 500) checkoutStaticCache.clear();
+    checkoutStaticCache.set(publicId, { at: Date.now(), value });
+    return value;
+  } catch (err) {
+    cfg.log?.('warn', 'checkout intent read failed — serving generic merchant details', { publicId, error: String(err) });
+    return fallback;
+  }
+}
 async function getCheckoutIntent(req: IncomingMessage, res: ServerResponse, cfg: ApiConfig, publicId: string): Promise<void> {
   const url = new URL(req.url ?? '/', 'http://localhost');
   const cs = url.searchParams.get('cs');
@@ -1951,69 +1987,27 @@ async function getCheckoutIntent(req: IncomingMessage, res: ServerResponse, cfg:
   // without provider truth, never double-credits, and never fails
   // this read — any error leaves the stored status standing.
   let status = charge.status;
+  // Static intent/merchant fields: cached 60s + fetched in
+  // parallel with the re-query — they were a sequential Neon
+  // round trip on every 1s poll (450-615ms status reads live).
+  const staticP = checkoutStaticFields(cfg, publicId);
   if (cfg.recheckCharge && (status === 'unknown' || status === 'processing' || status === 'requires_action')) {
     const outcome = await cfg.recheckCharge(charge.publicId).catch(() => 'skipped' as const);
-    timing(cfg.log ?? (() => {}), 'checkout.status_recheck', statusT0, { chargeId: charge.publicId, outcome });
-    if (outcome === 'settled' || outcome === 'still_pending') {
+    timing(cfg.log ?? (() => {}), 'checkout.status_total', statusT0, { chargeId: charge.publicId, outcome });
+    if (outcome === 'settled') {
       const fresh = await cfg.payments.findChargeByPublicId(publicId.replace(/^pi_/, 'chg_')).catch(() => null);
       if (fresh) status = fresh.status;
     }
   }
 
-  // Fetch full intent + merchant name
-  const sql = (cfg as any).sql;
-  let merchantName = 'Merchant';
-  let description: string | null = null;
-  let method = 'mobile_money';
-  let network: string | null = null;
-  let customerHint: string | null = null;
-  let returnUrl: string | null = null;
-  let paymentLinkSlug: string | null = null;
-
-  try {
-    const rows = await sql`
-      SELECT
-        pi.description,
-        pi.method,
-        pi.network,
-        pi.customer_msisdn,
-        pi.return_url,
-        pi.metadata->>'payment_link_slug' AS payment_link_slug,
-        COALESCE(NULLIF(m.trading_name, ''), NULLIF(m.legal_name, ''), 'Merchant') AS merchant_name
-      FROM payment_intents pi
-      JOIN merchants m ON m.id = pi.merchant_id
-      WHERE pi.public_id = ${publicId}
-      LIMIT 1
-    ` as Array<{ description: string | null; method: string; network: string | null; customer_msisdn: string | null; return_url: string | null; payment_link_slug: string | null; merchant_name: string }>;
-
-    if (rows.length > 0) {
-      merchantName = rows[0].merchant_name;
-      description  = rows[0].description;
-      method       = rows[0].method;
-      network      = rows[0].network;
-      returnUrl    = rows[0].return_url;
-      paymentLinkSlug = rows[0].payment_link_slug ?? null;
-      const msisdn = rows[0].customer_msisdn;
-      if (msisdn) {
-        const local = msisdn.startsWith('233') ? '0' + msisdn.slice(3) : msisdn;
-        customerHint = local.length >= 6
-          ? local.slice(0, 3) + '*'.repeat(local.length - 6) + local.slice(-3)
-          : local;
-      }
-    }
-  } catch (err) {
-    // Never swallow this silently again: a failed read used to fall
-    // back to the generic 'Merchant' with null network and null
-    // customer_hint and no trace anywhere — the checkout page then
-    // showed no merchant name and a phone form, with nothing in the
-    // logs to say why. The fallback below still serves a usable
-    // page, but the failure is now logged with the intent id so the
-    // next miss is diagnosable from the api logs.
-    cfg.log?.('warn', 'checkout intent read failed — serving generic merchant details', {
-      publicId,
-      error: String(err),
-    });
-  }
+  const stat = await staticP;
+  const merchantName = stat.merchantName;
+  const description = stat.description;
+  const method = stat.method;
+  const network = stat.network;
+  const customerHint = stat.customerHint;
+  const returnUrl = stat.returnUrl;
+  const paymentLinkSlug = stat.paymentLinkSlug;
 
   const customerFeeMinor = charge.kevpayFeeMinorPinned ?? 0n;
   return send(res, 200, {

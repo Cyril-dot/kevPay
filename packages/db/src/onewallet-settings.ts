@@ -53,12 +53,20 @@ export interface OneWalletSettingsMasked {
   /** A key is stored in the panel. */
   configured: boolean;
   enabled: boolean;
+  webhookRegisteredAt: string | null;
+  webhookRegisterStatus: string | null;
+  lastWebhookAt: string | null;
+  lastWebhookStatus: string | null;
   /** `••••` + last four, or null when unset. Never the full value. */
   apiKeyMasked: string | null;
   updatedAt: string | null;
 }
 
 interface SettingsRow {
+  webhook_registered_at?: string | null;
+  webhook_register_status?: string | null;
+  last_webhook_at?: string | null;
+  last_webhook_status?: string | null;
   api_key_encrypted: Buffer | null;
   api_key_last_four: string | null;
   api_key_key_id: string | null;
@@ -70,7 +78,9 @@ async function readRow(sql: Sql): Promise<SettingsRow | null> {
   try {
     const rows = (await sql`
       SELECT api_key_encrypted, api_key_last_four, api_key_key_id,
-             enabled, updated_at
+             enabled, updated_at,
+             webhook_registered_at, webhook_register_status,
+             last_webhook_at, last_webhook_status
       FROM onewallet_settings WHERE id = TRUE
     `) as unknown as Array<SettingsRow>;
     return rows[0] ?? null;
@@ -116,6 +126,10 @@ export async function getOneWalletSettingsMasked(
   return {
     configured: Boolean(row?.api_key_encrypted),
     enabled: row ? row.enabled !== false : true,
+    webhookRegisteredAt: row?.webhook_registered_at ?? null,
+    webhookRegisterStatus: row?.webhook_register_status ?? null,
+    lastWebhookAt: row?.last_webhook_at ?? null,
+    lastWebhookStatus: row?.last_webhook_status ?? null,
     apiKeyMasked: mask(row?.api_key_last_four ?? null),
     updatedAt: row?.updated_at ?? null,
   };

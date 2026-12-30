@@ -85,7 +85,7 @@ test('onewallet idempotency conflict replays same key, no error, one intent', as
   assert.deepEqual(seenKeys, ['order-1-momo', 'order-1-momo']);
 });
 
-test('fresh charge recheck quiet is 1.2s, old charge 3s', async () => {
+test('fresh charge recheck has no quiet, old charge 3s', async () => {
   const now = Date.now();
   let polls = 0;
   const mk = (ageMs: number, polledAgoMs: number) => makeCheckoutRechecker({
@@ -99,8 +99,8 @@ test('fresh charge recheck quiet is 1.2s, old charge 3s', async () => {
     pollOne: async () => { polls += 1; return { kind: 'resolved' }; },
     now: () => now,
   });
-  assert.equal(await mk(10_000, 1_300)('chg_1'), 'settled'); // fresh, 1.3s > 1.2 quiet
-  assert.equal(await mk(10_000, 500)('chg_1'), 'skipped'); // fresh, too soon
+  assert.equal(await mk(10_000, 1_300)('chg_1'), 'settled'); // fresh: re-query
+  assert.equal(await mk(10_000, 500)('chg_1'), 'settled'); // fresh: no quiet (2026-12-30)
   assert.equal(await mk(600_000, 1_300)('chg_1'), 'skipped'); // old, 3s quiet
-  assert.equal(polls, 1);
+  assert.equal(polls, 2);
 });

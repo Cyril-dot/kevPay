@@ -1,5 +1,5 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
-import { randomUUID } from "node:crypto";
+import { randomUUID, createHash } from "node:crypto";
 import {
   hashPassword,
   verifyPassword,
@@ -1387,12 +1387,45 @@ export async function handleAuthRoutes(
     // Webhook URL base: the actual host this admin request arrived
     // on (that is where One Wallet will post), else the service
     // public base wired in main.ts. No CALLBACK_BASE_URL env var.
-    const reqHost = req.headers.host;
-    const reqProto = (req.headers["x-forwarded-proto"] as string | undefined)?.split(",")[0]?.trim()
-      || (reqHost && /^(localhost|127\.)/.test(reqHost) ? "http" : "https");
-    const oneWalletBase = reqHost
-      ? `${reqProto}://${reqHost}`
-      : deps.callbackBaseUrl ?? "http://localhost:3000";
+    // Webhook host = THIS backend service (callbackBaseUrl,
+    // e.g. fastpayapi.onrender.com), NEVER the request host:
+    // admin arrives via the Vercel rewrite, so reqHost is the
+    // frontend — registering that URL sent One Wallet webhooks
+    // to a host with no ingress route (2026-12-30 live flaw).
+    const oneWalletBase = deps.callbackBaseUrl ?? "http://localhost:3000";
+    const webhookUrl = oneWalletWebhookUrl(oneWalletBase);
+    // Auto-register the webhook with One Wallet (documented
+    // POST /v1/webhook_endpoints, Bearer secret, Ed25519 no
+    // secret). Deterministic idempotency key per URL+mode so
+    // repeat saves replay instead of stacking endpoints.
+    const registerWebhook = async (key: string) => {
+      if (!key || webhookUrl.startsWith("http://localhost")) {
+        return { registered: false, status: "skipped", message: "No public backend URL yet — register the webhook URL manually in One Wallet dashboard (Developers → Webhooks)." };
+      }
+      try {
+        const resp = await fetch(`${ONEWALLET_API_BASE_URL}/webhook_endpoints`, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${key}`,
+            "Content-Type": "application/json",
+            "Idempotency-Key": createHash("sha256").update(`kevpay-webhook:${webhookUrl}`).digest("hex"),
+          },
+          body: JSON.stringify({ url: webhookUrl, events: ["*"] }),
+          signal: AbortSignal.timeout(10_000),
+        });
+        const data = (await resp.json().catch(() => ({}))) as { error?: { message?: string }; message?: string };
+        const ok = resp.status >= 200 && resp.status < 300;
+        const status = ok ? "registered" : `provider_${resp.status}`;
+        const message = ok
+          ? `Webhook registered with One Wallet: ${webhookUrl}`
+          : `Webhook auto-register failed (${resp.status}: ${data.error?.message ?? data.message ?? "unknown"}) — register manually in One Wallet dashboard (Developers → Webhooks): ${webhookUrl}`;
+        await deps.sql`UPDATE onewallet_settings SET webhook_registered_at = ${ok ? new Date().toISOString() : null}::timestamptz, webhook_register_status = ${status} WHERE id = TRUE`.catch(() => {});
+        deps.log(ok ? "info" : "warn", "onewallet webhook auto-register", { ok, status: resp.status, webhookUrl });
+        return { registered: ok, status, message };
+      } catch (err) {
+        return { registered: false, status: "unreachable", message: `Webhook auto-register unreachable (${err instanceof Error ? err.message : String(err)}) — register manually: ${webhookUrl}` };
+      }
+    };
 
     const oneWalletSettingsView = async () => {
       const masked = await getOneWalletSettingsMasked(deps.sql);
@@ -1416,7 +1449,11 @@ export async function handleAuthRoutes(
         key_mode: keyMode,
         environment: keyMode,
         base_url: ONEWALLET_API_BASE_URL,
-        webhook_url: oneWalletWebhookUrl(oneWalletBase),
+        webhook_url: webhookUrl,
+        webhook_registered_at: masked.webhookRegisteredAt,
+        webhook_register_status: masked.webhookRegisterStatus,
+        last_webhook_at: masked.lastWebhookAt,
+        last_webhook_status: masked.lastWebhookStatus,
         webhook_path: ONEWALLET_WEBHOOK_PATH,
         webhook_signing: "ed25519",
         active_gateway: activeGateway,
@@ -1492,7 +1529,9 @@ export async function handleAuthRoutes(
         }
         deps.log("info", "onewallet provider reload after save", { adminId, ...registration });
       }
-      return send(res, 200, { ...(await oneWalletSettingsView()), registration });
+      const storedAfter = deps.vault ? await getOneWalletSettings(deps.sql, deps.vault).catch(() => null) : null;
+      const webhookRegistration = storedAfter?.apiKey ? await registerWebhook(storedAfter.apiKey) : null;
+      return send(res, 200, { ...(await oneWalletSettingsView()), registration, webhook_registration: webhookRegistration });
     }
 
     // POST /v1/admin/settings/onewallet/test — GET /account
@@ -1539,7 +1578,9 @@ export async function handleAuthRoutes(
         };
         const ok = resp.status >= 200 && resp.status < 300;
         deps.log("info", "onewallet connection test", { adminId, ok, status: resp.status });
+        const webhookRegistration = ok ? await registerWebhook(key) : null;
         return send(res, 200, {
+          webhook_registration: webhookRegistration,
           ok,
           gateway: "onewallet",
           environment,
@@ -1547,7 +1588,7 @@ export async function handleAuthRoutes(
           provider_status: resp.status,
           code: ok ? null : (data.error?.code ?? data.code ?? null),
           message: ok
-            ? "Connected — gateway answered OK."
+            ? `Connected — gateway answered OK. ${webhookRegistration?.message ?? ""}`.trim()
             : `Gateway answered ${resp.status}: ${data.error?.message ?? data.message ?? "check the key"}`,
         });
       } catch (err) {
