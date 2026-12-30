@@ -268,7 +268,7 @@ export class OneWalletProviderV1 implements PaymentProvider {
       }
 
       this.maybeRefreshWebhookKeys();
-      const res = await this.http.send(
+      const sendOnce = () => this.http.send(
         {
           method: 'POST',
           url: `${this.baseUrl}/payment_intents`,
@@ -291,7 +291,18 @@ export class OneWalletProviderV1 implements PaymentProvider {
         },
         ctx,
       );
-
+      let res = await sendOnce();
+      // Idempotency replay (7UP hit same-key rejection): a racing
+      // retry with the same key+reference must replay the original
+      // intent, never error and never double-prompt. On a conflict
+      // answer, wait briefly and re-send the SAME key once — the
+      // provider then returns the stored original response.
+      if (res.status === 409 || /idempoten/i.test(JSON.stringify(res.json ?? ''))) {
+        await new Promise((r) => setTimeout(r, 400));
+        const replay = await sendOnce();
+        if (replay.status >= 200 && replay.status < 300) res = replay;
+        else if (replay.status !== 409) res = replay;
+      }
       if (res.status < 200 || res.status >= 300) {
         const parsed = parseErrorBody(res.json, res.status);
         return Err(

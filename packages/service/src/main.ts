@@ -185,6 +185,15 @@ export async function main(): Promise<void> {
     log,
   });
 
+  // Keep the One Wallet TLS connection warm: a cold handshake on
+  // the prompt path added seconds. Cheap HEAD every 20s reuses
+  // the undici pool socket (no auth, no key, response ignored).
+  const warm = setInterval(() => {
+    fetch('https://www.onenwallet.com/v1/account', { method: 'HEAD' }).catch(() => {});
+  }, 20_000);
+  warm.unref();
+  fetch('https://www.onenwallet.com/v1/account', { method: 'HEAD' }).catch(() => {});
+
   server.listen(port, () => {
     log('info', 'kevPay ONE service listening', {
       port,

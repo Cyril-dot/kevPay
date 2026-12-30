@@ -40,10 +40,10 @@ const MERCHANT = '11111111-1111-4111-8111-111111111111';
  * re-query land seconds after approval, not a minute after it.
  * ------------------------------------------------------------------ */
 
-test('backoff starts at 10s: the first re-query after approval is seconds away, not a minute', () => {
-  assert.equal(nextBackoffSeconds(0), 10);
-  assert.equal(nextBackoffSeconds(1), 30);
-  assert.equal(nextBackoffSeconds(2), 60);
+test('backoff starts at 3s: the first re-query after approval is seconds away, not a minute', () => {
+  assert.equal(nextBackoffSeconds(0), 3);
+  assert.equal(nextBackoffSeconds(1), 5);
+  assert.equal(nextBackoffSeconds(2), 10);
 });
 
 /* ------------------------------------------------------------------ *
@@ -81,13 +81,13 @@ test('re-checker: an open charge that was never polled is re-queried at once', a
   assert.equal(polled, 1);
 });
 
-test('re-checker: a charge polled within the last 3s is skipped', async () => {
+test('re-checker: fresh charge polled within 1.2s quiet is skipped', async () => {
   let polled = 0;
   const recheck = makeCheckoutRechecker({
     findCharge: async () => recheckable({ lastPolledAt: new Date('2026-11-27T09:00:00.000Z') }),
     hasProvider: () => true,
     pollOne: async () => { polled++; return { kind: 'resolved' }; },
-    now: () => Date.parse('2026-11-27T09:00:02.000Z'),
+    now: () => Date.parse('2026-11-27T09:00:01.000Z'),
   });
   assert.equal(await recheck('chg_re1'), 'skipped');
   assert.equal(polled, 0);

@@ -71,14 +71,14 @@ import { autoWithdrawConfig } from './auto-withdrawal.js';
  * confirmed end state regardless.
  */
 
-const IDLE_POLL_MS = 1_000;
+const IDLE_POLL_MS = 500;
 const BUSY_POLL_MS = 50;
 const RECOVER_EVERY_MS = 60_000;
 /**
  * Sweep intervals are hardcoded (minimal-env backend).
  */
-const POLL_SWEEP_EVERY_MS = 15_000;
-const WEBHOOK_SWEEP_EVERY_MS = 3_000;
+const POLL_SWEEP_EVERY_MS = 5_000;
+const WEBHOOK_SWEEP_EVERY_MS = 1_000;
 /** A job held longer than this is presumed abandoned by a dead consumer. */
 const STALE_AFTER_MS = 300_000;
 /** How often to check for approved payouts (manual or auto-withdrawal) ready to send. */
@@ -322,6 +322,19 @@ async function runWorkerLoop(deps: EmbeddedWorkerDeps, isRunning: () => boolean)
       console.warn(`[worker] webhook sending DISABLED: ${(err as Error).message}`);
     }
 
+    // Merchant webhook dispatch IMMEDIATE on settlement — not
+    // sweep-delayed. Settlement writes the delivery row, then this
+    // fires the sender at once (1s sweep remains the backstop).
+    const dispatchWebhooksNow = () => { void sender?.sweep().catch(() => {}); };
+    const onCollectionSettledFast = async (charge: { id: string; merchantId: string }) => {
+      dispatchWebhooksNow();
+      await deps.onCollectionSettled?.(charge);
+    };
+    const onChargeResolvedFast = async (charge: { id: string; merchantId: string }, status: 'succeeded' | 'failed' | 'expired') => {
+      dispatchWebhooksNow();
+      await deps.onChargeResolved?.(charge, status);
+    };
+
     const worker = queue
       ? new CallbackWorker({
           queue, webhooks, payments, ledger,
@@ -330,8 +343,8 @@ async function runWorkerLoop(deps: EmbeddedWorkerDeps, isRunning: () => boolean)
           feeConfig,
           payouts,
           autoWithdraw,
-          onChargeResolved: deps.onChargeResolved,
-          onCollectionSettled: deps.onCollectionSettled,
+          onChargeResolved: onChargeResolvedFast,
+          onCollectionSettled: onCollectionSettledFast,
         })
       : null;
 
@@ -348,8 +361,8 @@ async function runWorkerLoop(deps: EmbeddedWorkerDeps, isRunning: () => boolean)
       feeConfig,
       payouts,
       autoWithdraw,
-      onChargeResolved: deps.onChargeResolved,
-      onCollectionSettled: deps.onCollectionSettled,
+      onChargeResolved: onChargeResolvedFast,
+      onCollectionSettled: onCollectionSettledFast,
     });
 
     // Reconciliation sweep (2026-10-21): the strict net under the

@@ -51,7 +51,7 @@ import type { PaymentProvider, ProviderContext } from '@kevpay/providers-contrac
 import { queueAutoWithdrawalOnSuccess, type AutoWithdrawConfig } from './auto-withdrawal.js';
 
 /** Seconds until the next poll, indexed by attempt number. Front-loaded (see header): a charge approved seconds ago is re-queried in 10s, not 60s. */
-const BACKOFF_SECONDS = [10, 30, 60, 300, 900, 3_600, 10_800, 21_600, 43_200];
+const BACKOFF_SECONDS = [3, 5, 10, 30, 60, 300, 900, 3_600, 10_800, 21_600, 43_200];
 const TERMINAL_BACKOFF_SECONDS = 3_600;
 
 /** Beyond this an unresolved charge becomes a human's problem. */

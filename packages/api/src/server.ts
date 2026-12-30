@@ -44,7 +44,12 @@ export { frontendOrigins, checkoutBaseUrl, servicePublicBaseUrl, derivedOpsToken
 const MAX_BODY_BYTES = 64 * 1024;
 
 /** Advisory verify-number deadline: fail open without a name. */
-const LOOKUP_DEADLINE_MS = 2_500;
+const LOOKUP_DEADLINE_MS = 700;
+
+/** [KEVPAY-TIMING] step timing, ms only, never secrets/phones. */
+function timing(log:(l:'info'|'warn'|'error',m:string,f?:Record<string,unknown>)=>void, step:string, t0:number, fields:Record<string,unknown>={}):void{
+  log('info', `[KEVPAY-TIMING] ${step}`, { ms: Math.round(performance.now()-t0), ...fields });
+}
 
 /* ------------------------------------------------------------------ *
  * Cross-origin browser calls (2026-11-23).
@@ -504,21 +509,21 @@ async function route(
   // Idempotent repeat returns the stored binding (200).
   const oneWalletInitiateMatch = /^\/v1\/checkout\/([A-Za-z0-9_]+)\/(?:onewallet|prepare)$/.exec(path);
   if (req.method === 'POST' && oneWalletInitiateMatch && (!prepareMatch || prepareGateway === 'onewallet')) {
+    const owT0 = performance.now();
     const owPublicId = oneWalletInitiateMatch[1];
     const owUrl = new URL(req.url ?? '/', 'http://localhost');
     const owCs = owUrl.searchParams.get('cs');
     if (!owCs) return sendError(res, 401, 'client_secret_required', 'Pass ?cs=cs_... in the URL.');
 
-    const owIntent = await cfg.payments.findIntentByPublicIdAndSecret(owPublicId, owCs);
+    const [owIntent, owBodyParsed, owStoredContact, owChargeEarly] = await Promise.all([
+      cfg.payments.findIntentByPublicIdAndSecret(owPublicId, owCs),
+      readJsonBodyOrEmpty(req).then((b)=>({ok:true as const,b:b as {phone?:string;network?:string}})).catch(()=>({ok:false as const,b:{} as {phone?:string;network?:string}})),
+      readStoredIntentContact(cfg, owPublicId),
+      cfg.payments.findChargeByPublicId(owPublicId.replace(/^pi_/, 'chg_')),
+    ]);
     if (!owIntent) return sendError(res, 404, 'not_found', 'No payment intent found.');
-
-    let owBody: { phone?: string; network?: string };
-    try {
-      owBody = (await readJsonBodyOrEmpty(req)) as { phone?: string; network?: string };
-    } catch {
-      return sendError(res, 400, 'invalid_json', 'Request body is not valid JSON.');
-    }
-    const owStoredContact = await readStoredIntentContact(cfg, owPublicId);
+    if (!owBodyParsed.ok) return sendError(res, 400, 'invalid_json', 'Request body is not valid JSON.');
+    const owBody = owBodyParsed.b;
     if (!owBody.phone && owStoredContact?.phone) owBody.phone = owStoredContact.phone;
     if (!owBody.network && owStoredContact?.network) owBody.network = owStoredContact.network;
     if (!owBody.phone) return sendError(res, 400, 'phone_required', 'phone is required.');
@@ -526,7 +531,7 @@ async function route(
       return sendError(res, 400, 'invalid_network', 'network must be MTN, TELECEL or AIRTELTIGO.');
     }
 
-    const owCharge = await cfg.payments.findChargeByPublicId(owPublicId.replace(/^pi_/, 'chg_'));
+    const owCharge = owChargeEarly;
     if (!owCharge) return sendError(res, 404, 'not_found', 'No charge found.');
 
     const owStored = (owCharge.nextAction ?? null) as { type?: string; phone?: string; network?: string; account_name?: string | null } | null;
@@ -569,9 +574,9 @@ async function route(
       ).catch(() => undefined);
       owProvider = cfg.providers.get('onewallet');
     }
-    const owActive = cfg.resolveActiveGatewayKey
+    const owActive = prepareMatch ? prepareGateway : (cfg.resolveActiveGatewayKey
       ? await cfg.resolveActiveGatewayKey().catch(() => null)
-      : null;
+      : null);
     if (!owProvider || (owActive !== null && owActive !== 'onewallet')) {
       return sendError(
         res, 503, 'onewallet_unavailable',
@@ -603,7 +608,9 @@ async function route(
       const owDeadline = new Promise<{ done: false }>((resolve) => {
         owTimer = setTimeout(() => resolve({ done: false as const }), cfg.lookupDeadlineMs ?? LOOKUP_DEADLINE_MS);
       });
+      const owVerifyT0 = performance.now();
       const owOutcome = await Promise.race([owOutcomePromise, owDeadline]);
+      timing(log, 'prepare.verify', owVerifyT0, { chargeId: owCharge.publicId, done: owOutcome.done });
       if (owTimer) clearTimeout(owTimer);
       if (!owOutcome.done) {
         log('warn', 'onewallet verify-number too slow — proceeding without a verified name', { chargeId: owCharge.publicId });
@@ -627,7 +634,7 @@ async function route(
       account_name: owAccountName,
     };
     await cfg.payments.updateIntentNextAction(owIntent.intentId, owStoredNextAction).catch(() => {});
-
+    timing(log, 'prepare.total', owT0, { chargeId: owCharge.publicId });
     res.setHeader('Access-Control-Allow-Origin', '*');
     return send(res, 201, {
       status: 'created',
@@ -648,12 +655,18 @@ async function route(
   // No merchant API key needed — client_secret proves ownership.
   const momoInitiateMatch = /^\/v1\/checkout\/([A-Za-z0-9_]+)\/momo$/.exec(path);
   if (req.method === 'POST' && momoInitiateMatch) {
+    const momoT0 = performance.now();
     const momoPublicId = momoInitiateMatch[1];
     const momoUrl = new URL(req.url ?? '/', 'http://localhost');
     const momoCs  = momoUrl.searchParams.get('cs');
     if (!momoCs) return sendError(res, 401, 'client_secret_required', 'Pass ?cs=cs_... in the URL.');
 
-    const intent = await cfg.payments.findIntentByPublicIdAndSecret(momoPublicId, momoCs);
+    const [intent, momoBodyParsed, chargeEarly, momoActiveEarly] = await Promise.all([
+      cfg.payments.findIntentByPublicIdAndSecret(momoPublicId, momoCs),
+      readJsonBodyOrEmpty(req).then((b)=>({ok:true as const,b:b as {phone?:string;network?:string}})).catch(()=>({ok:false as const,b:{} as {phone?:string;network?:string}})),
+      cfg.payments.findChargeByPublicId(momoPublicId.replace(/^pi_/, 'chg_')),
+      cfg.resolveActiveGatewayKey ? cfg.resolveActiveGatewayKey().catch(() => null) : Promise.resolve(null),
+    ]);
     if (!intent) return sendError(res, 404, 'not_found', 'No payment intent found.');
 
     // Empty-body tolerance: a POST with no body reads as {}, and
@@ -661,15 +674,9 @@ async function route(
     // network. Without a stored binding and without a body this
     // still refuses with phone_required — the tolerance alone never
     // invents a number to prompt.
-    let momoBody: { phone?: string; network?: string };
-    try {
-      momoBody = (await readJsonBodyOrEmpty(req)) as { phone?: string; network?: string };
-    } catch {
-      return sendError(res, 400, 'invalid_json', 'Request body is not valid JSON.');
-    }
-
-    // Fetch the charge to get amount, currency, reference, description
-    const charge = await cfg.payments.findChargeByPublicId(momoPublicId.replace(/^pi_/, 'chg_'));
+    if (!momoBodyParsed.ok) return sendError(res, 400, 'invalid_json', 'Request body is not valid JSON.');
+    let momoBody: { phone?: string; network?: string } = momoBodyParsed.b;
+    const charge = chargeEarly;
     if (!charge) return sendError(res, 404, 'not_found', 'No charge found.');
 
     // The prepare step binds phone + network server-side
@@ -749,9 +756,7 @@ async function route(
     // credentials first — and an unregistered active rail is an
     // honest 503, not a fallover to the default. No toggle =
     // the configured default, exactly as before.
-    const momoActive = cfg.resolveActiveGatewayKey
-      ? await cfg.resolveActiveGatewayKey().catch(() => null)
-      : null;
+    const momoActive = momoActiveEarly;
     if (momoActive === 'onewallet' && !cfg.providers.has('onewallet')) {
       await ensureOneWalletProvider(
         { providers: cfg.providers, defaultProviderKey: cfg.defaultProviderKey, summary: [] },
@@ -770,7 +775,9 @@ async function route(
       );
     }
 
-    const newRef    = `${charge.reference}-momo-${Date.now()}`;
+    const newRef = (charge.status === 'failed' || charge.status === 'reversed')
+      ? `${charge.reference}-momo-r${Date.now()}`
+      : `${charge.reference}-momo`;
     const momoCtx: ProviderContext = {
       correlationId: momoPublicId,
       log,
@@ -815,6 +822,8 @@ async function route(
       intentDescription = rows[0]?.description ?? 'Payment';
     } catch { /* use default */ }
 
+    timing(log, 'momo.pre_provider', momoT0, { chargeId: charge.publicId });
+    const momoProviderT0 = performance.now();
     const result = await provider.initiateCollection(
       {
         chargeId:       charge.publicId,
@@ -832,6 +841,7 @@ async function route(
       momoCtx,
     );
 
+    timing(log, 'momo.provider', momoProviderT0, { chargeId: charge.publicId, ok: result.ok });
     if (!result.ok) {
       // A failed initiation MUST leave a clear error line in the api
       // log (owner order 2026-11-27): this used to return the 402
@@ -865,39 +875,25 @@ async function route(
     // already refuses re-initiation over a LIVE attempt; this covers
     // the terminal-dead retry, whose predecessor prompt can still be
     // sitting unexpired in the telco's queue.)
-    await cfg.payments.appendAttemptProviderRef({
-      chargeId: charge.id,
-      merchantId: charge.merchantId,
-      mode: charge.mode,
-      providerKey: provider.key,
-      adapterVersion: provider.version,
-      providerRef: result.value.providerRef,
-    }).catch(() => {});
-    if (result.value.nextAction) {
-      await cfg.payments.updateIntentNextAction(intent.intentId, result.value.nextAction).catch(() => {});
-    }
-
-    // Move the charge out of 'created' now the prompt is sent:
-    // 'created → succeeded' is an ILLEGAL transition (both the
-    // app table and the DB trigger refuse it), so a charge left
-    // 'created' could never settle — the poller would catch the
-    // refusal as "already resolved" and the customer would pay
-    // without ever being credited. 'processing' is the legal
-    // middle state (created → processing → succeeded). The old
-    // direct-submit did exactly this. Non-fatal on
-    // failure: a terminal-dead retry ('failed') cannot move at
-    // all, and the prompt is already live.
-    try {
-      await cfg.payments.updateChargeStatus(
+    await Promise.all([
+      cfg.payments.appendAttemptProviderRef({
+        chargeId: charge.id, merchantId: charge.merchantId, mode: charge.mode,
+        providerKey: provider.key, adapterVersion: provider.version,
+        providerRef: result.value.providerRef,
+      }).catch(() => {}),
+      result.value.nextAction
+        ? cfg.payments.updateIntentNextAction(intent.intentId, result.value.nextAction).catch(() => {})
+        : Promise.resolve(),
+      cfg.payments.updateChargeStatus(
         charge.id,
         result.value.nextAction?.type === 'submit_otp' ? 'requires_action' : 'processing',
-      );
-    } catch (err) {
-      log('warn', 'failed to move charge to processing after prompt sent (non-fatal)', {
-        chargeId: charge.publicId, error: String(err),
-      });
-    }
-
+      ).catch((err) => {
+        log('warn', 'failed to move charge to processing after prompt sent (non-fatal)', {
+          chargeId: charge.publicId, error: String(err),
+        });
+      }),
+    ]);
+    timing(log, 'momo.total', momoT0, { chargeId: charge.publicId });
     res.setHeader('Access-Control-Allow-Origin', '*');
     return send(res, 201, {
       status:      result.value.status,
@@ -1250,6 +1246,7 @@ export async function executeCreateIntent(
 
   // The hash covers the body, so the same key with a different body is caught.
   const requestHash = createHash('sha256').update(raw).digest('hex');
+  const createT0 = performance.now();
   const claim = await cfg.identity.claimIdempotencyKey(ctx.merchantId, idempotencyKey, ctx.mode, requestHash);
 
   if (claim.outcome === 'replay') {
@@ -1317,6 +1314,7 @@ export async function executeCreateIntent(
     // number blocked for repeated failed initiations cannot start
     // another one until the block lifts. Fails open — no sql or no
     // migration yet means no blockade.
+    const commissionPromise = sql ? getCommissionSettings(sql).catch(() => ({ ...DEFAULT_COMMISSION })) : Promise.resolve({ ...DEFAULT_COMMISSION });
     const guardPhone = normaliseGhPhone(body.customer?.phone);
     // One alert writer for every blockade this request can land —
     // the merchant whose account the attempts came through learns
@@ -1348,13 +1346,14 @@ export async function executeCreateIntent(
       // Only mobile_money with a stated network can be checked;
       // anything else proceeds.
       if (accountCheck && body.method === 'mobile_money' && body.network) {
+        const checkT0 = performance.now();
+        void (async () => {
         const check = await accountCheck({
           network: body.network as 'MTN' | 'TELECEL' | 'AIRTELTIGO',
           phone: guardPhone,
-          // Grossed total the prompt will ask for (One Wallet's
-          // verify-number prices a stated amount; others ignore it).
-          amountMinor: typeof body.amount === 'number' ? BigInt(body.amount) + customerFeeMinor(BigInt(body.amount), (sql ? (await getCommissionSettings(sql)).customerFeeBps : DEFAULT_COMMISSION.customerFeeBps)) : undefined,
-        });
+          amountMinor: typeof body.amount === 'number' ? BigInt(body.amount) + customerFeeMinor(BigInt(body.amount), (await commissionPromise).customerFeeBps) : undefined,
+        }).catch(() => ({ ok: false, reason: 'unavailable', error: 'check threw' } as const));
+        timing(log, 'create.verify_background', checkT0, {});
         if (check.ok) {
           log('info', 'account holder check: name found, proceeding', { phone: maskPhone(guardPhone), network: body.network, name: check.name });
         } else {
@@ -1364,9 +1363,13 @@ export async function executeCreateIntent(
           // the next failure is diagnosable from the Railway log.
           log('warn', 'account holder check: proceeding without a verified name', { phone: maskPhone(guardPhone), network: body.network, reason: check.reason, error: check.error });
         }
+        })();
       }
 
-      const block = await getPhoneBlock(sql, guardPhone);
+      const [block, inFlightEarly] = await Promise.all([
+        getPhoneBlock(sql, guardPhone),
+        getInFlightInitiation(sql, guardPhone),
+      ]);
       if (block) {
         await cfg.identity.releaseIdempotencyKey(ctx.merchantId, idempotencyKey, ctx.mode).catch(() => {});
         return {
@@ -1401,7 +1404,7 @@ export async function executeCreateIntent(
       // caller from another merchant learns that a payment is in
       // progress, and which intent it is, but gets no way into
       // somebody else's checkout.
-      const inFlight = await getInFlightInitiation(sql, guardPhone);
+      const inFlight = inFlightEarly;
       if (inFlight) {
         await cfg.identity.releaseIdempotencyKey(ctx.merchantId, idempotencyKey, ctx.mode).catch(() => {});
         const mins = Math.max(1, Math.ceil(inFlight.retryAfterSeconds / 60));
@@ -1493,7 +1496,8 @@ export async function executeCreateIntent(
     //     charge through pinnedSettlementFees: pin plus 1% of the
     //     requested amount — the merchant receives
     //     grossed − pin − 1% = 99% of the request, to the pesewa.
-    const commission = (cfg as any).sql ? await getCommissionSettings((cfg as any).sql) : { ...DEFAULT_COMMISSION };
+    const commission = await commissionPromise;
+    timing(log, 'create.pre_persist', createT0, {});
     const customerFee = customerFeeMinor(amount.amount, commission.customerFeeBps);
     const chargeAmountMinor = amount.amount + customerFee;
     const pinnedkevPayFeeMinor: bigint = customerFee;
@@ -1926,10 +1930,12 @@ async function getCheckoutIntent(req: IncomingMessage, res: ServerResponse, cfg:
   const cs = url.searchParams.get('cs');
   if (!cs) return sendError(res, 401, 'client_secret_required', 'Pass ?cs=cs_... in the URL.');
 
-  const intent = await cfg.payments.findIntentByPublicIdAndSecret(publicId, cs);
+  const statusT0 = performance.now();
+  const [intent, charge] = await Promise.all([
+    cfg.payments.findIntentByPublicIdAndSecret(publicId, cs),
+    cfg.payments.findChargeByPublicId(publicId.replace(/^pi_/, 'chg_')),
+  ]);
   if (!intent) return sendError(res, 404, 'not_found', 'No payment intent found.');
-
-  const charge = await cfg.payments.findChargeByPublicId(publicId.replace(/^pi_/, 'chg_'));
   if (!charge) return sendError(res, 404, 'not_found', 'No payment intent found.');
 
   // Instant credit (owner order, 2026-11-27): this route is polled
@@ -1947,6 +1953,7 @@ async function getCheckoutIntent(req: IncomingMessage, res: ServerResponse, cfg:
   let status = charge.status;
   if (cfg.recheckCharge && (status === 'unknown' || status === 'processing' || status === 'requires_action')) {
     const outcome = await cfg.recheckCharge(charge.publicId).catch(() => 'skipped' as const);
+    timing(cfg.log ?? (() => {}), 'checkout.status_recheck', statusT0, { chargeId: charge.publicId, outcome });
     if (outcome === 'settled' || outcome === 'still_pending') {
       const fresh = await cfg.payments.findChargeByPublicId(publicId.replace(/^pi_/, 'chg_')).catch(() => null);
       if (fresh) status = fresh.status;

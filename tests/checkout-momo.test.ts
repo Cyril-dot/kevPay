@@ -163,7 +163,7 @@ test('a failed charge may re-initiate (the legitimate retry) — and APPENDS its
   assert.equal(appended.chargeId, 'cu1');
   assert.equal(appended.merchantId, MERCHANT_ID);
   assert.equal(appended.providerKey, 'mock');
-  assert.match(String(appended.providerRef), /^MOCK-order-1-momo-\d+$/);
+  assert.match(String(appended.providerRef), /^MOCK-order-1-momo-r\d+$/);
 });
 
 test('a created charge with no prompt yet may initiate', async () => {

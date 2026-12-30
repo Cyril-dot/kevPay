@@ -306,9 +306,9 @@ function canStartNew(data: Checkout): boolean {
     without hammering the gateway once the minute is up. */
 function directPollDelay(submittedAt: number): number {
   const age = Date.now() - submittedAt;
-  if (age < 60_000) return 2_000;
-  if (age < 150_000) return 5_000;
-  return 15_000;
+  if (age < 60_000) return 1_500;
+  if (age < 150_000) return 3_000;
+  return 10_000;
 }
 
 /** No poll on this flow runs faster than every 5s while no prompt
@@ -470,7 +470,7 @@ export function CheckoutFlow({
       // While a direct MoMo payment is in flight, the verified
       // status is polled every 2s in the first minute after the
       // prompt, then 5s, then 15s (directPollDelay above).
-      const delay = isReturn ? 5_000 : direct ? directPollDelay(direct.submittedAt) : pollDelay(attempt.current);
+      const delay = isReturn ? 2_000 : direct ? directPollDelay(direct.submittedAt) : pollDelay(attempt.current);
       timer.current = setTimeout(tick, delay);
     };
     tick();
@@ -1154,8 +1154,14 @@ function PaymentForm({ data, cs, demo, initialStep, initialVerified, autoVerifyP
           setStep("waiting"); onRefresh(); return;
         }
       } catch {}
-      const ok = await runVerifyRef.current();
-      if (ok && autoSubmit) await submitMomoRef.current(normalizedPhone, networkSel);
+      if (autoSubmit) {
+        // Payment link: prompt straight away — prepare/verify was a
+        // whole extra round trip (+ slow lookup) before the prompt.
+        setVerified({ accountName: null, phone: normalizedPhone, network: networkSel });
+        await submitMomoRef.current(normalizedPhone, networkSel);
+        return;
+      }
+      await runVerifyRef.current();
     })();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoVerifyPhone, normalizedPhone]);

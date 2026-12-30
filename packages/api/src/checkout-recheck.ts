@@ -101,6 +101,9 @@ export type RecheckOutcome = 'settled' | 'still_pending' | 'skipped';
  */
 export function makeCheckoutRechecker(deps: CheckoutRecheckDeps): (chargePublicId: string) => Promise<RecheckOutcome> {
   const minQuietMs = deps.minQuietMs ?? 3_000;
+  // Fresh charge (<90s, approval window): 1.2s quiet. Older: 3s.
+  const quietFor = (c: RecheckableCharge) =>
+    deps.minQuietMs ?? (now() - c.createdAt.getTime() < 90_000 ? 1_200 : minQuietMs);
   const now = deps.now ?? (() => Date.now());
   const log = deps.log ?? (() => {});
 
@@ -113,7 +116,7 @@ export function makeCheckoutRechecker(deps: CheckoutRecheckDeps): (chargePublicI
         log('debug', 'checkout re-check skipped: no adapter', { chargeId: chargePublicId, providerKey: charge.providerKey });
         return 'skipped';
       }
-      if (charge.lastPolledAt != null && now() - charge.lastPolledAt.getTime() < minQuietMs) {
+      if (charge.lastPolledAt != null && now() - charge.lastPolledAt.getTime() < quietFor(charge)) {
         return 'skipped';
       }
       const outcome = (await deps.pollOne(charge)) as { kind?: string } | null;

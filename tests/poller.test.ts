@@ -136,10 +136,10 @@ test('backoff is front-loaded then stretches', () => {
   // what catch an approval seconds after it happens — see
   // status-poller.ts. The 2026-11-09 provider storm values (60/300/…)
   // are gone with the storm.
-  assert.equal(nextBackoffSeconds(0), 10);
-  assert.equal(nextBackoffSeconds(1), 30);
-  assert.equal(nextBackoffSeconds(2), 60);
-  assert.equal(nextBackoffSeconds(5), 3_600);
+  assert.equal(nextBackoffSeconds(0), 3);
+  assert.equal(nextBackoffSeconds(1), 5);
+  assert.equal(nextBackoffSeconds(2), 10);
+  assert.equal(nextBackoffSeconds(7), 3_600);
   assert.equal(nextBackoffSeconds(99), 3_600, 'past the table it settles at hourly');
 });
 
@@ -205,8 +205,8 @@ test('a still-ambiguous charge is rescheduled, not resolved', async () => {
   const out = await p.pollOne(charge({ providerRef: 'MOCK-order-timeout-3', pollAttempts: 2 }));
 
   assert.equal(out.kind, 'still_pending');
-  // Restored 2026-11-27: BACKOFF[2] is 60 again (front-loaded).
-  if (out.kind === 'still_pending') assert.equal(out.nextPollInSeconds, 60);
+  // Speed fix: BACKOFF[2] is 10 (3/5/10 front-loaded).
+  if (out.kind === 'still_pending') assert.equal(out.nextPollInSeconds, 10);
   assert.equal(state.ledgerEntries.length, 0);
   assert.equal(state.schedules.at(-1)?.attempts, 3);
 });
