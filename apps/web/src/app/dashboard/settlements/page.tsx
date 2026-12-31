@@ -131,7 +131,7 @@ export default function Settlements() {
   const [moveNote, setMoveNote] = useState<{ tone: "ok" | "warn"; text: string } | null>(null);
 
   const moveMinor = Math.round(Number(moveCedis || 0) * 100);
-  const moveCommission = Number.isFinite(moveMinor) && moveMinor > 0 ? Math.floor((moveMinor * Math.round(feePercent * 100)) / 10_000) : 0;
+  const moveCommission = Number.isFinite(moveMinor) && moveMinor > 0 ? Math.floor((moveMinor * Math.round(feePercent * 100)) / 10_000) + Math.floor((moveMinor * Math.round(platformFeePercent * 100)) / 10_000) : 0; // withdrawal + platform, taken once at the move
   const moveNet = moveMinor - moveCommission;
 
   async function doMove(e: React.FormEvent<HTMLFormElement>) {
@@ -283,7 +283,7 @@ export default function Settlements() {
     ...moves.map((m) => ({
       key: `m-${m.id}`, at: m.created_at, kind: "move" as const,
       amountMinor: String(m.net_minor), currency: m.currency,
-      detail: `${formatMoney(m.amount_minor, m.currency)} moved · ${feePercent}% fee`,
+      detail: `${formatMoney(m.amount_minor, m.currency)} moved · commission ${formatMoney(m.commission_minor, m.currency)}`,
       status: null as string | null, note: null as string | null,
     })),
     ...payouts.map((p) => ({
@@ -376,7 +376,7 @@ export default function Settlements() {
               </div>
               {moveMinor > 0 && (
                 <div className="text-[0.85rem] text-white/85 leading-relaxed bg-white/10 rounded-xl px-3.5 py-2.5">
-                  <div className="flex justify-between"><span>Commission ({feePercent}%)</span><span>− {formatMoney(moveCommission, "GHS")}</span></div>
+                  <div className="flex justify-between"><span>Commission ({feePercent}% + {platformFeePercent}% platform)</span><span>− {formatMoney(moveCommission, "GHS")}</span></div>
                   <div className="flex justify-between mt-1"><span>Lands in payout account</span><span className="text-white">{formatMoney(moveNet, "GHS")}</span></div>
                 </div>
               )}

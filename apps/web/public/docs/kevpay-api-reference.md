@@ -395,12 +395,15 @@ GET /v1/pricing
 3 / 1 / 5 / 2 until the admin changes them. A charge pins the paying
 rates at creation, so an admin change never reprices a payment already
 started; payout rates apply at the move. Worked example at defaults,
-GH₵1,000 requested: customer pays GH₵1,030 → GH₵990 credited at
-settlement → withdrawal commission on the payout move, plus the
-platform fee on automatic withdrawals. There is no reserve withholding.
-The dashboard "commission earned" hero is manual-move commission only —
-that figure is the sum of manual-move commission only, so the 2% platform fee is never
-mixed into a "5%" number.
+GH₵100 requested: customer pays GH₵103 (3% on top) → GH₵99 credited
+at settlement (1% deducted). Payout: GH₵100 moved out pays withdrawal
+commission + platform fee once, at the move (5% + 2% = GH₵7 at
+defaults, GH₵93 lands in the payout account; automatic withdrawals
+price the same split). The send itself carries no further fee. There
+is no reserve withholding. The admin overview breaks commission down
+by source (paying vs payouts), today vs all time, with base amounts
+and effective %; historical payout rows keep the total booked at the
+rates then in force.
 
 ---
 
@@ -409,8 +412,10 @@ mixed into a "5%" number.
 Move money from your balance into your payout account, then request
 a send from there:
 
-1. `POST /v1/me/payout-account/move` — moves an amount into the payout account. The 5%
-   commission is taken here (an admin override can change the rate; the default is 5%).
+1. `POST /v1/me/payout-account/move` — moves an amount into the payout account.
+   Withdrawal commission + platform fee are taken here, once
+   (`commission_minor` + `platform_fee_minor` = `total_fee_minor`;
+   `net_minor` is what lands).
 2. `POST /v1/me/payout-account/disburse` — creates a payout from the payout account
    with `amount_minor`, `account`, `account_name` and `network`. `account_name` is
    optional — the destination is checked first and a verified name

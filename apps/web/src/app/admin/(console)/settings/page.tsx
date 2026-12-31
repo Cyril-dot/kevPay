@@ -207,7 +207,7 @@ export default function SettingsPage() {
             ["customer_fee_bps", "Customer fee on paying (%)", "Added on top — customer pays"],
             ["settlement_fee_bps", "Settlement commission (%)", "Deducted from merchant when payment settles"],
             ["withdrawal_commission_bps", "Withdrawal commission (%)", "Default on payouts/withdrawals"],
-            ["payout_platform_fee_bps", "Payout platform fee (%)", "Extra platform fee on auto payouts"],
+            ["payout_platform_fee_bps", "Payout platform fee (%)", "Platform fee on every payout (move + auto)"],
           ] as const).map(([key, label, hint]) => (
             <label key={key} className="grid gap-1.5 min-w-0">
               <span className="type-label text-[0.82rem] text-[#111827]">{label}</span>

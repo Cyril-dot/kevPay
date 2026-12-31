@@ -39,13 +39,24 @@ test('platformStats returns the withdrawn base next to the commission total', as
     payouts_waiting: '0',
     webhooks_dead: '0',
     today_volume_minor: '200', // two GH₵1.00 payments, requested basis
-    commission_total_minor: '7', // 5% of the GH₵1.50 move, floored
+    commission_total_minor: '7', // legacy moves-only figure
     withdrawn_total_minor: '150', // the base the 5% was taken from
+    // 2026-12-31 breakdown: paying today/all + payouts today/all
+    paying_today_base_minor: '200', customer_today_minor: '4', settlement_today_minor: '2',
+    paying_all_base_minor: '200', customer_all_minor: '4', settlement_all_minor: '2',
+    payout_today_base_minor: '150', payout_today_fee_minor: '7',
+    payout_all_base_minor: '150', payout_all_fee_minor: '7',
   };
   const sql = async () => [row];
   const repo = new AdminRepo(sql as never);
   const stats = await repo.platformStats('live');
   assert.equal(stats.todayVolumeMinor, 200);
-  assert.equal(stats.commissionTotalMinor, 7);
+  // All sources: paying 6 + payouts 7. Today the same (all today).
+  assert.equal(stats.commissionTotalMinor, 13);
+  assert.equal(stats.commissionTodayMinor, 13);
   assert.equal(stats.withdrawnTotalMinor, 150);
+  assert.equal(stats.commissionBreakdown.paying.allFeeMinor, 6);
+  assert.equal(stats.commissionBreakdown.payouts.allFeeMinor, 7);
+  // No split columns in the stub row: historical combined = total.
+  assert.equal(stats.commissionBreakdown.payouts.allHistoricalMinor, 7);
 });

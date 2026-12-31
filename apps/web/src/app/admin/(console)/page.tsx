@@ -11,7 +11,11 @@ interface Overview {
     chargesUnresolved: number; reviewOpen: number;
     chargesStuck: number; oldestStuckChargeId: string | null; oldestStuckAgeMinutes: number | null;
     payoutsWaiting: number; payoutsFailed: number; payoutsUnknown: number; webhooksDead: number;
-    todayVolumeMinor: number; commissionTotalMinor: number; withdrawnTotalMinor: number;
+    todayVolumeMinor: number; commissionTotalMinor: number; commissionTodayMinor?: number; withdrawnTotalMinor: number;
+    commissionBreakdown?: {
+      paying: { todayBaseMinor:number; todayCustomerMinor:number; todaySettlementMinor:number; todayFeeMinor:number; allBaseMinor:number; allCustomerMinor:number; allSettlementMinor:number; allFeeMinor:number };
+      payouts: { todayBaseMinor:number; todayFeeMinor:number; allBaseMinor:number; allFeeMinor:number; allWithdrawalMinor:number; allPlatformMinor:number; allHistoricalMinor:number };
+    };
     lastSettlementAt: string | null;
   };
   audit: Array<{ action: string; created_at: string; admin_name: string | null; merchant_name: string | null }>;
@@ -100,15 +104,44 @@ export default function AdminOverview() {
           </div>
           <div className="min-w-0 sm:border-l sm:border-[#D92D20]/15 sm:pl-6">
             <div className="type-display text-[1.9rem] sm:text-[2.2rem] leading-none text-[#111827]">
-              {formatMoney(s.commissionTotalMinor, "GHS")}
+              {formatMoney(s.commissionTodayMinor ?? 0, "GHS")}
             </div>
-            <div className="type-mono text-[0.62rem] uppercase tracking-[0.1em] text-[#111827] mt-2">Commission earned</div>
-            {/* The base the commission was taken from, next to the
-                figure: it is 5% of WITHDRAWALS, all time — not 5% of
-                "Made today" next to it (owner order, 2026-11-27). */}
-            <div className="text-[0.82rem] text-[#4b5563] mt-1">of {formatMoney(s.withdrawnTotalMinor, "GHS")} withdrawn · all time</div>
+            <div className="type-mono text-[0.62rem] uppercase tracking-[0.1em] text-[#111827] mt-2">Commission today</div>
+            <div className="text-[0.82rem] text-[#4b5563] mt-1">{formatMoney(s.commissionTotalMinor, "GHS")} all time · paying + payouts</div>
           </div>
         </div>
+
+        {s.commissionBreakdown && (() => {
+          const b = s.commissionBreakdown;
+          const eff = (fee:number, base:number) => base > 0 ? `${(fee/base*100).toFixed(1)}% effective` : "—";
+          const rows = [
+            { title:"Paying — today", fee:b.paying.todayFeeMinor, base:b.paying.todayBaseMinor,
+              sub:`Customer fee ${formatMoney(b.paying.todayCustomerMinor,"GHS")} + settlement ${formatMoney(b.paying.todaySettlementMinor,"GHS")} · on ${formatMoney(b.paying.todayBaseMinor,"GHS")} payments` },
+            { title:"Paying — all time", fee:b.paying.allFeeMinor, base:b.paying.allBaseMinor,
+              sub:`Customer fee ${formatMoney(b.paying.allCustomerMinor,"GHS")} + settlement ${formatMoney(b.paying.allSettlementMinor,"GHS")} · on ${formatMoney(b.paying.allBaseMinor,"GHS")} payments` },
+            { title:"Payouts — today", fee:b.payouts.todayFeeMinor, base:b.payouts.todayBaseMinor,
+              sub:`Withdrawal + platform fee · on ${formatMoney(b.payouts.todayBaseMinor,"GHS")} moved out` },
+            { title:"Payouts — all time", fee:b.payouts.allFeeMinor, base:b.payouts.allBaseMinor,
+              sub:`Withdrawal ${formatMoney(b.payouts.allWithdrawalMinor,"GHS")} + platform ${formatMoney(b.payouts.allPlatformMinor,"GHS")}${b.payouts.allHistoricalMinor>0?` + historical combined ${formatMoney(b.payouts.allHistoricalMinor,"GHS")} (rates then in force)`:""} · on ${formatMoney(b.payouts.allBaseMinor,"GHS")} moved out` },
+          ];
+          return (
+            <div className="mt-4 rounded-2xl border border-[#e5e7eb] divide-y divide-[#e5e7eb] overflow-hidden">
+              <div className="px-4 py-2.5 bg-[#f9fafb] type-mono text-[0.62rem] uppercase tracking-[0.1em] text-[#6b7280]">Commission breakdown</div>
+              {rows.map(r=>(
+                <div key={r.title} className="px-4 py-3 flex items-start justify-between gap-3">
+                  <div className="min-w-0">
+                    <div className="text-[0.88rem] font-semibold text-[#111827]">{r.title}</div>
+                    <div className="text-[0.78rem] text-[#4b5563] mt-0.5 break-words">{r.sub}</div>
+                  </div>
+                  <div className="text-right shrink-0">
+                    <div className="type-display text-[1.05rem] text-[#111827]">{formatMoney(r.fee,"GHS")}</div>
+                    <div className="text-[0.72rem] text-[#6b7280]">{eff(r.fee,r.base)}</div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          );
+        })()}
 
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-6 pt-5 border-t border-[#e5e7eb]">
           {[

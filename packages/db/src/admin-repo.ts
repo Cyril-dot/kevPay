@@ -720,6 +720,53 @@ export class AdminRepo {
         -- kept, all time. GHS only, same reason as above.
         (SELECT COALESCE(SUM(commission_minor), 0) FROM payout_moves
           WHERE mode = ${mode}::api_mode AND currency = 'GHS')                        AS commission_total_minor,
+        -- Commission breakdown (2026-12-31 audit). Paying side:
+        -- customer fee = the pin on succeeded charges; settlement
+        -- fee = pinned bps (legacy unpinned at the historic 1%)
+        -- of the requested amount. Payout side: move fees (booked
+        -- at the move) + auto-withdrawal payout fees once paid;
+        -- manual sends carry 0 (fee was at the move), so nothing
+        -- double-counts. Historical move rows have no split
+        -- columns — their total stays combined, never re-priced.
+        (SELECT COALESCE(SUM(amount_minor - COALESCE(kevpay_fee_minor,0)),0) FROM charges
+          WHERE mode=${mode}::api_mode AND currency='GHS' AND status='succeeded'
+            AND created_at >= date_trunc('day', now()))                              AS paying_today_base_minor,
+        (SELECT COALESCE(SUM(COALESCE(kevpay_fee_minor,0)),0) FROM charges
+          WHERE mode=${mode}::api_mode AND currency='GHS' AND status='succeeded'
+            AND created_at >= date_trunc('day', now()))                              AS customer_today_minor,
+        (SELECT COALESCE(SUM(((amount_minor-COALESCE(kevpay_fee_minor,0))*COALESCE(settlement_fee_bps_pinned,100))/10000),0) FROM charges
+          WHERE mode=${mode}::api_mode AND currency='GHS' AND status='succeeded'
+            AND created_at >= date_trunc('day', now()))                              AS settlement_today_minor,
+        (SELECT COALESCE(SUM(amount_minor - COALESCE(kevpay_fee_minor,0)),0) FROM charges
+          WHERE mode=${mode}::api_mode AND currency='GHS' AND status='succeeded')   AS paying_all_base_minor,
+        (SELECT COALESCE(SUM(COALESCE(kevpay_fee_minor,0)),0) FROM charges
+          WHERE mode=${mode}::api_mode AND currency='GHS' AND status='succeeded')   AS customer_all_minor,
+        (SELECT COALESCE(SUM(((amount_minor-COALESCE(kevpay_fee_minor,0))*COALESCE(settlement_fee_bps_pinned,100))/10000),0) FROM charges
+          WHERE mode=${mode}::api_mode AND currency='GHS' AND status='succeeded')   AS settlement_all_minor,
+        (SELECT COALESCE(SUM(amount_minor),0) FROM payout_moves
+          WHERE mode=${mode}::api_mode AND currency='GHS'
+            AND created_at >= date_trunc('day', now()))
+        + (SELECT COALESCE(SUM(amount_minor),0) FROM payouts
+          WHERE mode=${mode}::api_mode AND currency='GHS' AND source='auto_withdrawal'
+            AND status::text IN ('paid','succeeded')
+            AND COALESCE(completed_at, requested_at) >= date_trunc('day', now()))   AS payout_today_base_minor,
+        (SELECT COALESCE(SUM(commission_minor),0) FROM payout_moves
+          WHERE mode=${mode}::api_mode AND currency='GHS'
+            AND created_at >= date_trunc('day', now()))
+        + (SELECT COALESCE(SUM(COALESCE(commission_minor,0)),0) FROM payouts
+          WHERE mode=${mode}::api_mode AND currency='GHS' AND source='auto_withdrawal'
+            AND status::text IN ('paid','succeeded')
+            AND COALESCE(completed_at, requested_at) >= date_trunc('day', now()))   AS payout_today_fee_minor,
+        (SELECT COALESCE(SUM(amount_minor),0) FROM payout_moves
+          WHERE mode=${mode}::api_mode AND currency='GHS')
+        + (SELECT COALESCE(SUM(amount_minor),0) FROM payouts
+          WHERE mode=${mode}::api_mode AND currency='GHS' AND source='auto_withdrawal'
+            AND status::text IN ('paid','succeeded'))                                      AS payout_all_base_minor,
+        (SELECT COALESCE(SUM(commission_minor),0) FROM payout_moves
+          WHERE mode=${mode}::api_mode AND currency='GHS')
+        + (SELECT COALESCE(SUM(COALESCE(commission_minor,0)),0) FROM payouts
+          WHERE mode=${mode}::api_mode AND currency='GHS' AND source='auto_withdrawal'
+            AND status::text IN ('paid','succeeded'))                                      AS payout_all_fee_minor,
         -- The BASE the commission was taken from: the total moved
         -- into payout accounts, all time. The hero shows the
         -- commission next to "Made today", which reads as 5% of
@@ -738,6 +785,22 @@ export class AdminRepo {
             AND idempotency_key LIKE 'collection_succeeded:%')                         AS last_settlement_at
     `) as unknown as Array<Record<string, string>>;
     const r = rows[0];
+    // Known withdrawal/platform split (migration 048 rows only);
+    // everything else payout-side is historical combined.
+    let withdrawalKnownMinor = 0, platformKnownMinor = 0;
+    try {
+      const [sp] = (await this.sql`
+        SELECT COALESCE(SUM(withdrawal_commission_minor),0)::text AS w,
+               COALESCE(SUM(platform_fee_minor),0)::text AS p
+        FROM payout_moves WHERE mode = ${mode}::api_mode AND currency = 'GHS'
+      `) as unknown as Array<{ w: string; p: string }>;
+      withdrawalKnownMinor = Number(sp?.w ?? 0);
+      platformKnownMinor = Number(sp?.p ?? 0);
+    } catch { /* pre-048: all historical combined */ }
+    const payingTodayFeeMinor = Number(r.customer_today_minor) + Number(r.settlement_today_minor);
+    const payingAllFeeMinor = Number(r.customer_all_minor) + Number(r.settlement_all_minor);
+    const payoutTodayFeeMinor = Number(r.payout_today_fee_minor);
+    const payoutAllFeeMinor = Number(r.payout_all_fee_minor);
     return {
       merchantsTotal: Number(r.merchants_total),
       merchantsActive: Number(r.merchants_active),
@@ -754,8 +817,32 @@ export class AdminRepo {
       payoutsUnknown: Number(r.payouts_unknown),
       webhooksDead: Number(r.webhooks_dead),
       todayVolumeMinor: Number(r.today_volume_minor),
-      commissionTotalMinor: Number(r.commission_total_minor),
+      // All sources, all time (paying + payouts) — the old figure
+      // counted payout moves only and hid customer/settlement fees.
+      commissionTotalMinor: payingAllFeeMinor + payoutAllFeeMinor,
+      commissionTodayMinor: payingTodayFeeMinor + payoutTodayFeeMinor,
       withdrawnTotalMinor: Number(r.withdrawn_total_minor),
+      commissionBreakdown: {
+        paying: {
+          todayBaseMinor: Number(r.paying_today_base_minor),
+          todayCustomerMinor: Number(r.customer_today_minor),
+          todaySettlementMinor: Number(r.settlement_today_minor),
+          todayFeeMinor: payingTodayFeeMinor,
+          allBaseMinor: Number(r.paying_all_base_minor),
+          allCustomerMinor: Number(r.customer_all_minor),
+          allSettlementMinor: Number(r.settlement_all_minor),
+          allFeeMinor: payingAllFeeMinor,
+        },
+        payouts: {
+          todayBaseMinor: Number(r.payout_today_base_minor),
+          todayFeeMinor: payoutTodayFeeMinor,
+          allBaseMinor: Number(r.payout_all_base_minor),
+          allFeeMinor: payoutAllFeeMinor,
+          allWithdrawalMinor: withdrawalKnownMinor,
+          allPlatformMinor: platformKnownMinor,
+          allHistoricalMinor: Math.max(0, payoutAllFeeMinor - withdrawalKnownMinor - platformKnownMinor),
+        },
+      },
       lastSettlementAt: (r.last_settlement_at as string | null) ?? null,
     };
   }

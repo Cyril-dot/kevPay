@@ -649,30 +649,32 @@ export async function handleMeRoutes(
       return send(res, 403, { error: { code: "not_active", message: "Movements are available once your business verification is approved." } });
     }
 
-    // The ONE deduction at the move is the withdrawal COMMISSION
-    // at the merchant's resolved rate (admin override > requested
-    // > 5% default) — it comes off the moved amount and is the
-    // figure the merchant sees. (Owner's flow restatement,
-    // 2026-10-15 late evening: deposits carry the 3% on the
-    // customer side at creation; the move carries the 5%; a send
-    // carries nothing.) calculatePayoutSplit still prices the
-    // legacy auto-withdrawal queue; the move takes only its
-    // commission part. The move row's commission_minor stores
-    // what the move's ledger entry books to fee revenue.
+    // Payout fees are taken ONCE, at the move: withdrawal
+    // commission (merchant resolved rate: override > requested >
+    // admin default) PLUS the admin payout platform fee — the
+    // same split auto-withdrawal uses (2026-12-31 audit: the move
+    // previously skipped the platform fee, so the two payout
+    // paths priced differently). The send then carries nothing.
+    // commission_minor stores the TOTAL; the two parts are stored
+    // alongside (migration 048) for the admin breakdown.
     const bps = await withdrawalCommissionBpsFor(deps, merchantId!);
     let commissionMinor = 0n;
+    let platformFeeMinor = 0n;
+    let platformFeeBps = 0;
     let totalFeeMinor = 0n;
     let netMinor = amount;
     try {
       const commission = await getCommissionSettings(deps.sql);
+      platformFeeBps = commission.payoutPlatformFeeBps;
       const split = calculatePayoutSplit(amount, {
         bps,
         capMinor: null, // no commission cap — hardcoded
-        platformFeeBps: commission.payoutPlatformFeeBps,
+        platformFeeBps,
       });
       commissionMinor = split.commissionMinor;
-      totalFeeMinor = split.commissionMinor;
-      netMinor = amount - split.commissionMinor;
+      platformFeeMinor = split.platformFeeMinor;
+      totalFeeMinor = split.totalFeeMinor;
+      netMinor = split.netMinor;
     } catch (err) {
       return send(res, 400, { error: { code: "amount_too_small", message: String((err as Error).message) } });
     }
@@ -695,11 +697,21 @@ export async function handleMeRoutes(
     // (migration 023 not run) the request fails here, before any
     // money moves. If the ledger write then fails, the row is
     // removed again — the row is a read model, never the truth.
-    await deps.sql`
-      INSERT INTO payout_moves (id, public_id, merchant_id, mode, currency, amount_minor, commission_minor, net_minor)
-      VALUES (${id}::uuid, ${publicId}, ${merchantId}::uuid, ${runtimeMode}::api_mode,
-              ${currency}, ${amount.toString()}::bigint, ${totalFeeMinor.toString()}::bigint, ${netMinor.toString()}::bigint)
-    `;
+    try {
+      await deps.sql`
+        INSERT INTO payout_moves (id, public_id, merchant_id, mode, currency, amount_minor, commission_minor, withdrawal_commission_minor, platform_fee_minor, net_minor)
+        VALUES (${id}::uuid, ${publicId}, ${merchantId}::uuid, ${runtimeMode}::api_mode,
+                ${currency}, ${amount.toString()}::bigint, ${totalFeeMinor.toString()}::bigint,
+                ${commissionMinor.toString()}::bigint, ${platformFeeMinor.toString()}::bigint, ${netMinor.toString()}::bigint)
+      `;
+    } catch {
+      // Pre-048 database: total still recorded, split columns absent.
+      await deps.sql`
+        INSERT INTO payout_moves (id, public_id, merchant_id, mode, currency, amount_minor, commission_minor, net_minor)
+        VALUES (${id}::uuid, ${publicId}, ${merchantId}::uuid, ${runtimeMode}::api_mode,
+                ${currency}, ${amount.toString()}::bigint, ${totalFeeMinor.toString()}::bigint, ${netMinor.toString()}::bigint)
+      `;
+    }
     try {
       const ledger = new LedgerRepo(deps.sql);
       await ledger.writeEntry(payoutAccountMove({
@@ -709,7 +721,7 @@ export async function handleMeRoutes(
         mode: runtimeMode,
         occurredAt: new Date(),
         amountMinor: amount,
-        commissionMinor,
+        commissionMinor: totalFeeMinor,
       }));
     } catch (err) {
       await deps.sql`DELETE FROM payout_moves WHERE id = ${id}::uuid`.catch(() => {});
@@ -722,6 +734,7 @@ export async function handleMeRoutes(
     deps.log("info", "moved to payout account", {
       merchantId, publicId, currency,
       grossMinor: amount.toString(), commissionMinor: commissionMinor.toString(),
+      platformFeeMinor: platformFeeMinor.toString(), totalFeeMinor: totalFeeMinor.toString(),
       netMinor: netMinor.toString(),
     });
 
@@ -731,8 +744,9 @@ export async function handleMeRoutes(
       amount_minor: Number(amount),
       commission_minor: Number(commissionMinor),
       commission_percent: bps / 100,
-      platform_fee_minor: 0,
-      platform_fee_percent: 0,
+      platform_fee_minor: Number(platformFeeMinor),
+      platform_fee_percent: platformFeeBps / 100,
+      total_fee_minor: Number(totalFeeMinor),
       net_minor: Number(netMinor),
       payable_minor: Number(await ledgerBalanceMinor("merchant_payable", currency)),
       payout_minor: Number(await ledgerBalanceMinor("merchant_payout", currency)),
@@ -872,9 +886,9 @@ export async function handleMeRoutes(
       });
     }
 
-    // NO commission deduction at the send (owner decision, 2026-10-15
-    // late evening): the withdrawal commission and the 2% platform
-    // fee were already taken at the MOVE into this account. The only
+    // NO commission deduction at the send: the withdrawal
+    // commission and the platform fee were already taken at the
+    // MOVE into this account (both, since the 2026-12-31 audit). The only
     // send-time deduction is the provider send fee above, taken out
     // of this amount at dispatch — so the row records the full
     // amount, and the fee lands on it there (net_minor below stays

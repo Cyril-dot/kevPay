@@ -260,6 +260,37 @@ check('merchant rates back', r.json.withdrawal_fee_percent===5 && r.json.custome
 const rows2 = await sql`SELECT kevpay_fee_minor::text pin, settlement_fee_bps_pinned sbps FROM charges ORDER BY created_at DESC LIMIT 1`;
 check('existing charge pin unchanged after admin change', rows2[0].pin==='400' && Number(rows2[0].sbps)===200, JSON.stringify(rows2[0]));
 
+
+/* ---- 2026-12-31 audit: live rates 2/1/10/2, GH₵100 payment + GH₵100 payout ---- */
+r = await admin('PATCH','/v1/admin/settings',{body:{customer_fee_bps:200,settlement_fee_bps:100,withdrawal_commission_bps:1000,payout_platform_fee_bps:200}});
+check('admin PATCH live rates 2/1/10/2', r.status===200, r.status);
+r = await anon('POST','/v1/payment_intents',{body:{amount:10000,currency:'GHS',reference:'comm100-'+Date.now(),method:'mobile_money',network:'MTN',customer:{phone:'0244999888'}},headers:{authorization:`Bearer ${dashSecret}`,'idempotency-key':randomBytes(8).toString('hex')}});
+check('GH100 intent created', [200,201].includes(r.status) && r.json.id, `${r.status} ${JSON.stringify(r.json).slice(0,160)}`);
+const intent100 = r.json.id;
+const c100 = await sql`SELECT c.amount_minor::text amt, c.kevpay_fee_minor::text pin, c.settlement_fee_bps_pinned sbps FROM charges c JOIN payment_intents i ON i.id=c.intent_id WHERE i.public_id=${intent100}`;
+check('GH100 customer pays 10200 (2% on top), settlement pin 1%', c100[0].amt==='10200' && c100[0].pin==='200' && Number(c100[0].sbps)===100, JSON.stringify(c100[0]));
+const f100 = db.pinnedSettlementFees(10200n,200n,100);
+check('GH100 merchant credited 9900 (settlement 100)', f100.gatewayMinor===100n && 10200n-f100.kevpayMinor-f100.gatewayMinor===9900n);
+/* settle it + seed payable so the payout move can run */
+await sql`UPDATE charges SET status='succeeded', mode='live' WHERE intent_id=(SELECT id FROM payment_intents WHERE public_id=${intent100})`;
+r = await merch2('GET','/v1/me');
+const [mrow100] = await sql`SELECT id::text AS id FROM merchants WHERE public_id=${r.json.merchant.id}`;
+const ledger100 = new db.LedgerRepo(sql);
+await ledger100.writeEntry({ idempotencyKey:'seed:payable:comm100', description:'seed payable', occurredAt:new Date(), mode:'live',
+  postings:[{account:{code:'gateway_float',scope:'onewallet',currency:'GHS',mode:'live'},direction:'debit',amount:10000n},
+            {account:{code:'merchant_payable',merchantId:mrow100.id,currency:'GHS',mode:'live'},direction:'credit',amount:10000n}], metadata:{} });
+r = await merch2('POST','/v1/me/payout-account/move',{body:{amount_minor:10000,currency:'GHS'}});
+check('GH100 payout move: withdrawal 1000 + platform 200 = 1200, net 8800',
+  [200,201].includes(r.status) && r.json.commission_minor===1000 && r.json.platform_fee_minor===200 && r.json.total_fee_minor===1200 && r.json.net_minor===8800,
+  `${r.status} ${JSON.stringify(r.json)}`);
+r = await admin('GET','/v1/admin/overview');
+const bd = r.json.stats.commissionBreakdown;
+check('overview breakdown paying today 200+100 on 10000', bd?.paying.todayCustomerMinor===200 && bd?.paying.todaySettlementMinor===100 && bd?.paying.todayBaseMinor===10000, JSON.stringify(bd?.paying));
+check('overview breakdown payouts today 1200 on 10000, split 1000/200 historical 0',
+  bd?.payouts.todayFeeMinor===1200 && bd?.payouts.todayBaseMinor===10000 && bd?.payouts.allWithdrawalMinor===1000 && bd?.payouts.allPlatformMinor===200 && bd?.payouts.allHistoricalMinor===0,
+  JSON.stringify(bd?.payouts));
+check('overview commission today = 300 paying + 1200 payouts = 1500', r.json.stats.commissionTodayMinor===1500, r.json.stats.commissionTodayMinor);
+
 const failed=results.filter(x=>!x.ok);
 console.log(`\n${results.length-failed.length}/${results.length} commission checks passed`);
 server.close();

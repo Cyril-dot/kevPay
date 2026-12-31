@@ -23,10 +23,10 @@ const INPUT = "w-full bg-white border border-gray-200 rounded-xl px-3.5 py-2.5 t
 const FIELD_LABEL = "type-mono text-[0.6rem] tracking-[0.12em] uppercase text-gray-500 mb-1.5 block";
 
 function EffectiveRates() {
-  const [r, setR] = useState<{ customer_fee_percent?: number; settlement_fee_percent?: number; withdrawal_fee_percent?: number } | null>(null);
+  const [r, setR] = useState<{ customer_fee_percent?: number; settlement_fee_percent?: number; withdrawal_fee_percent?: number; platform_fee_percent?: number } | null>(null);
   useEffect(() => { api("/me/withdrawal-fee").then((v) => setR(v as never)).catch(() => {}); }, []);
   if (!r) return <>Loading your rates…</>;
-  return <>{r.customer_fee_percent ?? 3}% paid by your customer on top, {r.settlement_fee_percent ?? 1}% deducted at settlement, {r.withdrawal_fee_percent ?? 5}% on withdrawals</>;
+  return <>{r.customer_fee_percent ?? 3}% paid by your customer on top, {r.settlement_fee_percent ?? 1}% deducted at settlement, {r.withdrawal_fee_percent ?? 5}% + {r.platform_fee_percent ?? 2}% platform fee on payouts</>;
 }
 
 function ProfileDetailsForm({ me, onSaved }: { me: Me; onSaved: (name: string, tradingName: string | null) => void }) {
