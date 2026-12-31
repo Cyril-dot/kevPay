@@ -112,11 +112,13 @@ export default function PayoutsPage() {
   const [deciding, setDeciding] = useState<{ payout: Payout; action: "confirm-paid" | "reject" } | null>(null);
   const [decideBusy, setDecideBusy] = useState(false);
   const [rejectReason, setRejectReason] = useState("");
+  const [decideError, setDecideError] = useState<string | null>(null);
 
   async function doDecide() {
     if (!deciding) return;
     const { payout, action } = deciding;
     setDecideBusy(true);
+    setDecideError(null);
     try {
       const r = await api<{ ok: boolean; status: string; already?: boolean }>(
         `/admin/payouts/${payout.publicId}/${action}`,
@@ -134,6 +136,9 @@ export default function PayoutsPage() {
       setRejectReason("");
       load();
     } catch (e) {
+      // Verbatim server reason, inside the dialog AND the banner —
+      // never a silent/generic failure on a money decision.
+      setDecideError((e as Error).message);
       setNote({ tone: "error", text: (e as Error).message });
     } finally {
       setDecideBusy(false);
@@ -381,7 +386,7 @@ Manual withdrawals: pay the merchant yourself, then Confirm paid. Reject refunds
                 >
                   Details
                 </button>
-                {p.providerKey === "manual" && p.status === "pending" && (
+                {["pending", "approved", "processing", "unknown", "failed"].includes(p.status) && (
                   <>
                     <button
                       onClick={() => setDeciding({ payout: p, action: "confirm-paid" })}
@@ -389,12 +394,12 @@ Manual withdrawals: pay the merchant yourself, then Confirm paid. Reject refunds
                     >
                       Confirm paid
                     </button>
-                    <button
+                    {p.status !== "failed" && <button
                       onClick={() => { setRejectReason(""); setDeciding({ payout: p, action: "reject" }); }}
                       className="type-label text-[0.86rem] px-4 py-2 rounded-full border cursor-pointer border-[#e5e7eb] text-[#C62F35] hover:border-[#C62F35]/60"
                     >
                       Reject
-                    </button>
+                    </button>}
                   </>
                 )}
               </div>
@@ -429,6 +434,9 @@ Manual withdrawals: pay the merchant yourself, then Confirm paid. Reject refunds
                 The merchant is told it was rejected.</>
               )}
             </p>
+            {decideError && (
+              <p className="mt-3 rounded-xl border border-[#C62F35]/40 bg-[#C62F35]/5 px-3.5 py-2.5 text-[0.86rem] text-[#C62F35] break-words">{decideError}</p>
+            )}
             {deciding.action === "reject" && (
               <input
                 value={rejectReason}

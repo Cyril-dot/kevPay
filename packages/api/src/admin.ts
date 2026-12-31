@@ -672,17 +672,25 @@ export async function handleAuthRoutes(
         SELECT id::text AS id, public_id, merchant_id::text AS merchant_id, mode::text AS mode,
                amount_minor::text AS amount, net_minor::text AS net,
                commission_minor::text AS commission, currency, status::text AS status,
-               source, provider_key
+               source, provider_key, provider_ref
         FROM payouts WHERE public_id = ${publicId}
       `) as Array<{
         id: string; public_id: string; merchant_id: string | null; mode: string;
         amount: string; net: string; commission: string; currency: string;
-        status: string; source: string; provider_key: string | null;
+        status: string; source: string; provider_key: string | null; provider_ref: string | null;
       }>;
       if (!row) return send(res, 404, { error: { code: "not_found", message: "No such payout." } });
-      if (row.provider_key !== "manual") {
+      // Confirm paid is allowed on ANY non-terminal row the admin
+      // has verified landed (manual pending, stuck processing /
+      // unknown / failed gateway rows) — the ledger debit carries
+      // the dispatcher's idempotency key, so a gateway row already
+      // debited at dispatch is never debited twice, and a paid row
+      // is never re-dispatched. Reject is stricter: a gateway row
+      // carrying a provider_ref may still land, so refunding its
+      // reservation could pay the merchant twice — refuse verbatim.
+      if (action === "reject" && row.provider_key !== "manual" && row.provider_ref) {
         return send(res, 409, {
-          error: { code: "not_manual", message: "That payout is on a gateway rail — it settles through the gateway, not by hand." },
+          error: { code: "already_sent", message: "That payout was already sent to the gateway and may still land — it cannot be rejected. Confirm paid once it lands, or wait for it to fail." },
         });
       }
 
@@ -697,7 +705,12 @@ export async function handleAuthRoutes(
           mode: row.mode as "live" | "test",
           occurredAt: new Date(),
           amountMinor,
-          providerKey: "manual",
+          // The float scope must be the rail the money actually
+          // sits on (One Wallet) — 'manual' is a decision label,
+          // not a float: gateway_float:manual has a zero balance
+          // and allow_negative=false, so crediting it refused
+          // every manual confirm (2026-12-31 second root cause).
+          providerKey: row.provider_key && row.provider_key !== "manual" ? row.provider_key : "onewallet",
         };
         await ledger.writeEntry(
           row.source === "payout_account"
@@ -731,6 +744,7 @@ export async function handleAuthRoutes(
         });
       };
 
+      try {
       if (action === "confirm-paid") {
         if (row.status === "paid") {
           // Idempotent replay: heal a possibly-missed ledger debit
@@ -738,13 +752,13 @@ export async function handleAuthRoutes(
           await writeLedgerDebit();
           return send(res, 200, { ok: true, status: "paid", already: true });
         }
-        if (!["requested", "pending_approval", "approved"].includes(row.status)) {
+        if (!["requested", "pending_approval", "approved", "awaiting_code", "processing", "unknown", "failed"].includes(row.status)) {
           return send(res, 409, { error: { code: "not_pending", message: `That payout is ${row.status} — it cannot be confirmed paid.` } });
         }
         const won = (await deps.sql`
           UPDATE payouts SET status = 'paid'::payout_status, completed_at = now(), failure_reason = NULL
-          WHERE id = ${row.id}::uuid AND provider_key = 'manual'
-            AND status IN ('requested'::payout_status, 'pending_approval'::payout_status, 'approved'::payout_status)
+          WHERE id = ${row.id}::uuid
+            AND status IN ('requested'::payout_status, 'pending_approval'::payout_status, 'approved'::payout_status, 'awaiting_code'::payout_status, 'processing'::payout_status, 'unknown'::payout_status, 'failed'::payout_status)
           RETURNING id
         `) as Array<{ id: string }>;
         if (won.length === 0) {
@@ -761,14 +775,14 @@ export async function handleAuthRoutes(
       if (row.status === "rejected") {
         return send(res, 200, { ok: true, status: "rejected", already: true });
       }
-      if (!["requested", "pending_approval", "approved"].includes(row.status)) {
+      if (!["requested", "pending_approval", "approved", "awaiting_code", "processing", "unknown"].includes(row.status)) {
         return send(res, 409, { error: { code: "not_pending", message: `That payout is ${row.status} — it cannot be rejected.` } });
       }
       const won = (await deps.sql`
         UPDATE payouts SET status = 'rejected'::payout_status, completed_at = now(),
                failure_reason = ${note || "Rejected by kevPay — the amount is back in your payout account."}
-        WHERE id = ${row.id}::uuid AND provider_key = 'manual'
-          AND status IN ('requested'::payout_status, 'pending_approval'::payout_status, 'approved'::payout_status)
+        WHERE id = ${row.id}::uuid
+          AND status IN ('requested'::payout_status, 'pending_approval'::payout_status, 'approved'::payout_status, 'awaiting_code'::payout_status, 'processing'::payout_status, 'unknown'::payout_status)
         RETURNING id
       `) as Array<{ id: string }>;
       if (won.length === 0) {
@@ -778,6 +792,15 @@ export async function handleAuthRoutes(
       await notifyMerchant(false);
       deps.log("info", "manual payout rejected — reservation released (refund)", { adminId, publicId, amountMinor: amountMinor.toString(), note });
       return send(res, 200, { ok: true, status: "rejected" });
+      } catch (err) {
+        // Never a silent generic 500 on a money decision: log the
+        // exact reason and surface it verbatim in the admin UI
+        // (2026-12-31: trigger rejection hid behind "Something
+        // went wrong on our side" with no actionable detail).
+        const reason = err instanceof Error ? err.message : String(err);
+        deps.log("error", "payout decision failed", { adminId, publicId, action, status: row.status, providerKey: row.provider_key, error: reason });
+        return send(res, 500, { error: { code: "payout_decision_failed", message: `Could not ${action === "confirm-paid" ? "confirm paid" : "reject"} ${publicId}: ${reason}` } });
+      }
     }
 
     /* ---- admin direct withdrawal (owner order, 2026-11-28) ----

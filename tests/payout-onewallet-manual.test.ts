@@ -86,7 +86,7 @@ function harness(opts: { providerKey?: string; canSend?: boolean } = {}) {
     if (q.includes('INSERT INTO merchant_notifications')) { notifications.push(values); return []; }
     if (q.includes('UPDATE payouts') && q.includes("'paid'")) {
       const row = [...rows.values()].find((r) => r.id === values[0]);
-      if (row && row.provider_key === 'manual' && ['requested', 'pending_approval', 'approved'].includes(row.status)) {
+      if (row && ['requested', 'pending_approval', 'approved', 'awaiting_code', 'processing', 'unknown', 'failed'].includes(row.status)) {
         row.status = 'paid';
         return [{ id: row.id }];
       }
@@ -94,7 +94,7 @@ function harness(opts: { providerKey?: string; canSend?: boolean } = {}) {
     }
     if (q.includes('UPDATE payouts') && q.includes("'rejected'")) {
       const row = [...rows.values()].find((r) => r.id === values[1] || r.id === values[0]);
-      if (row && row.provider_key === 'manual' && ['requested', 'pending_approval', 'approved'].includes(row.status)) {
+      if (row && ['requested', 'pending_approval', 'approved', 'awaiting_code', 'processing', 'unknown'].includes(row.status)) {
         row.status = 'rejected';
         row.failure_reason = values[0];
         return [{ id: row.id }];
@@ -224,7 +224,7 @@ test('confirm: marks paid with exactly one ledger debit; repeat is idempotent; r
     assert.equal(debit.amount, 5000n);
     const credit = entry.postings.find((p) => p.direction === 'credit')!;
     assert.equal(credit.account.code, 'gateway_float');
-    assert.equal(credit.account.scope, 'manual');
+    assert.equal(credit.account.scope, 'onewallet', 'float scope is the rail holding the money, never manual');
     assert.equal(h.notifications.length, 1, 'merchant told once');
 
     const again = await adminPost(base, `/v1/admin/payouts/${created.id}/confirm-paid`);
@@ -264,22 +264,22 @@ test('reject: refunds by releasing the reservation exactly once; repeat idempote
   });
 });
 
-test('gateway rows are not hand-decidable (no double-pay path)', async () => {
+test('stuck gateway row: admin confirm heals it once; reject after paid 409s', async () => {
   await withHarness({}, async (base, h) => {
     h.rows.set('po_gateway1', {
       id: '33333333-3333-4333-8333-333333333333', public_id: 'po_gateway1',
       merchant_id: MERCHANT_ID, mode: 'live', amount: '5000', net: '5000',
-      commission: '0', currency: 'GHS', status: 'approved', source: 'payout_account',
-      provider_key: 'mock', failure_reason: null,
+      commission: '0', currency: 'GHS', status: 'processing', source: 'payout_account',
+      provider_key: 'onewallet', failure_reason: null,
     });
-    for (const action of ['confirm-paid', 'reject']) {
-      const res = await adminPost(base, `/v1/admin/payouts/po_gateway1/${action}`);
-      assert.equal(res.status, 409);
-      const body = (await res.json()) as { error: { code: string } };
-      assert.equal(body.error.code, 'not_manual');
-    }
-    assert.equal(h.rows.get('po_gateway1')!.status, 'approved', 'row untouched');
-    assert.equal(h.ledgerAttempts.length, 0);
+    const res = await adminPost(base, '/v1/admin/payouts/po_gateway1/confirm-paid');
+    assert.equal(res.status, 200);
+    assert.equal(h.rows.get('po_gateway1')!.status, 'paid');
+    assert.equal(h.ledgerWritten.size, 1, 'one debit, dispatcher idempotency key');
+    const reject = await adminPost(base, '/v1/admin/payouts/po_gateway1/reject');
+    assert.equal(reject.status, 409);
+    const body = (await reject.json()) as { error: { code: string } };
+    assert.equal(body.error.code, 'not_pending');
   });
 });
 
